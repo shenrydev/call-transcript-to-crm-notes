@@ -1,0 +1,172 @@
+// Tests for the Markdown output, with hostile input.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Transcript = require("../transcript.js");
+const Dates = require("../dates.js");
+const Extract = require("../extract.js");
+const Verify = require("../verify.js");
+const Notes = require("../notes.js");
+const Report = require("../report.js");
+const Sample = require("../sample.js");
+
+const parsed = Transcript.parse(Sample.TRANSCRIPT);
+const input = { title: Sample.TITLE, callDate: Sample.CALL_DATE, sellers: Sample.SELLERS };
+function rulesNotes(text, title) {
+  const read = Transcript.parse(text);
+  return Notes.fromRules({ title: title || "", callDate: "2026-12-15", sellers: [] }, read, Extract.extract(read, { callDate: "2026-12-15", sellers: [], words: Extract.defaultWords(), fields: Extract.defaultFields() }, Dates));
+}
+const words = Extract.defaultWords();
+words.lookFor = Sample.LOOK_FOR.slice();
+const example = Notes.fromRules(input, parsed, Extract.extract(parsed, { callDate: Sample.CALL_DATE, sellers: Sample.SELLERS, words, fields: Extract.defaultFields() }, Dates));
+const md = Report.buildMarkdown(example);
+const MADE_UP = "We will sign the order form before the holidays.";
+const aiNotes = Notes.fromAi(
+  input,
+  {
+    summary: "A discovery call.",
+    steps: [
+      { step: "Send the guide", owner: "Ibrahim Castellane", due: "2026-12-18", quote: "I'll send the integration guide and a sample export by Friday." },
+      { step: "Sign the order form", owner: "Odette Farnsby", due: "", quote: MADE_UP },
+    ],
+    objections: [],
+    people: [],
+    numbers: [],
+    fields: [{ field: "Budget stated", value: "$45,000", quote: "We have a budget of $45,000 for the first year" }],
+    questions: ["Who signs?"],
+  },
+  parsed.turns,
+  Verify,
+  Extract.defaultFields()
+);
+
+test("the Markdown starts with the title and the call name", () => {
+  assert.equal(md.split("\n")[0], "# Call notes: Discovery call, Ostervane Outfitters (made-up example)");
+  assert.equal(Report.buildMarkdown(rulesNotes("Dana Whitlock: Hello.")).split("\n")[0], "# Call notes");
+});
+
+test("it says which kind of notes it is, the call date, how the transcript was read and who is on the seller's side", () => {
+  assert.ok(md.includes("_" + Notes.RULES_NOTE + "_"));
+  assert.ok(md.includes("**Call date:** 2026-12-15"));
+  assert.ok(md.includes("**Transcript:** Read as lines with a timestamp and a speaker: 25 turns, 4 speakers, 2,230 characters."));
+  assert.ok(md.includes("**Seller's side:** Maren Solvik; Ibrahim Castellane"));
+  assert.ok(Report.buildMarkdown(rulesNotes("Dana Whitlock: Hello.")).includes("**Call date:** 2026-12-15"));
+});
+
+test("it has the seven sections as headings, in order", () => {
+  assert.deepEqual(md.split("\n").filter((line) => line.startsWith("## ")), Notes.SECTIONS.map((part) => "## " + part.title));
+});
+
+test("a next step is a quote with the speaker and the time, then the owner and the due date", () => {
+  assert.ok(md.includes('- "I\'ll send the integration guide and a sample export by Friday." (Ibrahim Castellane, 00:02:05)\n  - Owner: Ibrahim Castellane (seller\'s side). Due: 2026-12-18, said as "by Friday".'));
+});
+
+test("the field updates are a table of field, suggested value and supporting quote", () => {
+  assert.ok(md.includes("| Field | Suggested value | Supporting quote |\n|---|---|---|\n| Next step | I will introduce you to Rosalind by email tomorrow. | \"I will introduce you to Rosalind by email tomorrow.\" (Odette Farnsby, 00:05:30) |"));
+  assert.ok(md.includes("| Stage evidence | Needs a model or a person. |  |"));
+  assert.ok(md.includes("| Budget stated | $45,000 |"));
+});
+
+test("the summary section holds only the note that it needs a model or a person", () => {
+  const at = md.indexOf("## Call summary");
+  assert.equal(md.slice(at, md.indexOf("## Next steps")), "## Call summary\n\n_" + Notes.NEEDS + "_\n\n");
+});
+
+test("numbers and dates are on one line each, with who said them", () => {
+  assert.ok(md.includes("**Money:** $38,000 (Odette Farnsby, 00:02:40); $45,000 (Odette Farnsby, 00:03:09); $25,000 (Odette Farnsby, 00:03:40)"));
+  assert.ok(md.includes("by Friday = 2026-12-18 (Ibrahim Castellane, 00:02:05)"));
+});
+
+test("it ends by saying nothing was fetched", () => {
+  assert.ok(md.endsWith("---\n\n" + Report.FOOTER + "\n"));
+  assert.match(Report.FOOTER, /Nothing was fetched or looked up\./);
+});
+
+test("with nothing pasted it says so and has no sections", () => {
+  assert.equal(Report.buildMarkdown(rulesNotes("")), "# Call notes\n\n" + Report.EMPTY + "\n");
+});
+
+test("an empty section says Nothing found", () => {
+  const text = Report.buildMarkdown(rulesNotes("Dana Whitlock: Hello there."));
+  assert.match(text, /## Next steps\n\n_[^\n]+_\n\nNothing found\.\n/);
+});
+
+test("a made-up quote is under its own warning heading, above the sections, and not among the next steps", () => {
+  const text = Report.buildMarkdown(aiNotes);
+  const apart = text.indexOf("## Not found in the transcript");
+  const summary = text.indexOf("## Call summary");
+  const steps = text.indexOf("## Next steps");
+  assert.ok(apart !== -1 && apart < summary && summary < steps);
+  const quoteAt = text.indexOf(MADE_UP);
+  assert.ok(quoteAt > apart && quoteAt < summary);
+  assert.equal(text.indexOf(MADE_UP, summary), -1);
+  assert.ok(text.includes("_" + Notes.UNVERIFIED_NOTE + "_"));
+  assert.ok(text.includes("  - Not found in the transcript."));
+});
+
+test("AI notes with nothing unverified have no warning heading", () => {
+  const clean = Notes.fromAi(input, { summary: "x", steps: [], objections: [], people: [], numbers: [], fields: [], questions: [] }, parsed.turns, Verify, []);
+  assert.ok(!Report.buildMarkdown(clean).includes("Not found in the transcript"));
+});
+
+test("the file name is fixed", () => {
+  assert.equal(Report.FILE_NAME, "call-transcript-to-crm-notes.md");
+});
+
+// ---- Escaping ----
+
+for (const [name, value, expected] of [
+  ["markup", "<script>alert(1)</script>", "&lt;script&gt;alert(1)&lt;/script&gt;"],
+  ["an image", "![x](https://evil.example/p.png)", "\\!\\[x\\](https\\://evil.example/p.png)"],
+  ["a link", "[click](javascript:alert(1))", "\\[click\\](javascript\\:alert(1))"],
+  ["a bare address", "see www.evil.example or https://evil.example", "see www\\.evil.example or https\\://evil.example"],
+  ["a heading", "# Heading", "\\# Heading"],
+  ["a list mark", "- item", "\\- item"],
+  ["a numbered list", "1. item", "\\1. item"],
+  ["a table pipe", "a | b", "a \\| b"],
+  ["emphasis and code", "*bold* _it_ `code` ~strike~", "\\*bold\\* \\_it\\_ \\`code\\` \\~strike\\~"],
+  ["a backslash", "a\\b", "a\\\\b"],
+  ["an entity", "&lt; &amp;", "&amp;lt; &amp;amp;"],
+  ["line breaks", "one\n# two\r\n- three", "one \\# two - three"],
+  ["control characters", "a\u0000b\u001bc\u2028d", "a b c d"],
+  ["a formula", "=1+1", "\\=1+1"],
+]) {
+  test(`${name} is escaped`, () => {
+    assert.equal(Report.escapeMarkdown(value), expected);
+  });
+}
+
+test("a long value is cut, and never in the middle of a character", () => {
+  assert.equal(Report.escapeMarkdown("a".repeat(500)).length, 403);
+  assert.equal(Report.escapeMarkdown("a".repeat(9) + "\ud83d\ude00", 10), "a".repeat(9) + "...");
+});
+
+test("values of the wrong kind become text and do not throw", () => {
+  assert.deepEqual([null, undefined, 42, {}].map((value) => Report.escapeMarkdown(value)), ["", "", "42", "\\[object Object\\]"]);
+});
+
+test("hostile transcript text cannot add a heading, a table row, markup or a link to the Markdown", () => {
+  const text = Report.buildMarkdown(
+    rulesNotes(
+      [
+        "Odette Farnsby: I'll send it by Friday | pwned | <script>alert(1)</script> ![x](https://evil.example/a.png)",
+        "## Injected: I will add [a link](https://evil.example) and a budget of $9 | x |",
+        "Maren Solvik: We will\n# take over\nthe notes",
+      ].join("\n"),
+      "# Title | [x](https://evil.example) <b>"
+    )
+  );
+  assert.deepEqual(text.split("\n").filter((line) => /^#/.test(line)), ["# Call notes: \\# Title \\| \\[x\\](https\\://evil.example) &lt;b&gt;"].concat(Notes.SECTIONS.map((part) => "## " + part.title)));
+  assert.doesNotMatch(text, /<script|<b>|<img/);
+  assert.doesNotMatch(text, /\]\(https:/);
+  assert.doesNotMatch(text, /(^|[^\\])\[a link\]/);
+  // Every table row still has exactly the three cells: four unescaped pipes.
+  text.split("\n").filter((line) => line.startsWith("| ")).forEach((line) => assert.equal(line.replace(/\\\|/g, "").split("|").length, 5, line));
+});
+
+test("hostile text in a model's reply is escaped the same way", () => {
+  const evil = "![x](https://evil.example/p.png) <img src=x onerror=alert(1)> | cell |";
+  const notes = Notes.fromAi(input, { summary: evil, steps: [{ step: evil, owner: evil, due: evil, quote: evil }], objections: [], people: [], numbers: [], fields: [{ field: "Timeline", value: evil, quote: "realistically we want to be live by March 1" }], questions: [evil] }, parsed.turns, Verify, ["Timeline"]);
+  const text = Report.buildMarkdown(notes);
+  assert.doesNotMatch(text, /<img|!\[x\]\(https:/);
+  assert.equal(text.split("\n").filter((line) => line.startsWith("| Timeline"))[0].replace(/\\\|/g, "").split("|").length, 5);
+});
