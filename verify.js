@@ -3,7 +3,8 @@
 //
 // A model can write a "quote" that reads well and was never said on the
 // call. This file is how the page tells the two apart. A quote passes only
-// if, after the small clean-up below, it is a piece of one turn.
+// if, after the small clean-up below, it is a piece of one turn that
+// starts and ends on whole words.
 (function (root) {
   "use strict";
 
@@ -54,9 +55,28 @@
     });
   }
 
+  // A letter, a digit or a mark that joins the letter before it, in any script.
+  var WORD_END = /[\p{L}\p{N}]$/u;
+  var WORD_START = /^[\p{L}\p{N}\p{M}]/u;
+
+  // The place of `text` in `hay` as whole words, or -1. The character
+  // before the match and the one after it must each be the edge of the
+  // string or something other than a letter or a digit, so "able to sign"
+  // is not found inside "unable to sign", nor "125" inside "1250".
+  // Two characters are looked at on each side, since one letter can take two.
+  function wholeIndex(hay, text) {
+    var at = hay.indexOf(text);
+    while (at !== -1) {
+      var end = at + text.length;
+      if (!WORD_END.test(hay.slice(Math.max(0, at - 2), at)) && !WORD_START.test(hay.slice(end, end + 2))) return at;
+      at = hay.indexOf(text, at + 1);
+    }
+    return -1;
+  }
+
   // Looks for one quote. `prepared` comes from prepare().
   // Returns { found, turn, reason }:
-  //   found   true when the quote is a piece of one turn
+  //   found   true when the quote is a piece of one turn, as whole words
   //   turn    the position in `prepared` of the first turn that holds it, or -1
   //   reason  fixed text saying why it was not found, or ""
   // A quote that runs across two turns is not found: no one person said it.
@@ -65,24 +85,24 @@
     if (text === "") return { found: false, turn: -1, reason: REASONS.empty };
     if (text.length < MIN_CHARS) return { found: false, turn: -1, reason: REASONS.short };
     for (var i = 0; i < prepared.length; i++) {
-      if (prepared[i].text.indexOf(text) !== -1) return { found: true, turn: i, reason: "" };
+      if (wholeIndex(prepared[i].text, text) !== -1) return { found: true, turn: i, reason: "" };
     }
     return { found: false, turn: -1, reason: REASONS.missing };
   }
 
-  // True when the words appear in a turn or are the name of a speaker.
-  // Used for a person's name.
+  // True when the words appear in a turn, as whole words, or in the name
+  // of a speaker. Used for a person's name.
   function mentions(words, prepared) {
     var text = normalize(words);
     if (text.length < 2) return false;
     for (var i = 0; i < prepared.length; i++) {
-      if (prepared[i].text.indexOf(text) !== -1) return true;
-      if (normalize(prepared[i].speaker).indexOf(text) !== -1) return true;
+      if (wholeIndex(prepared[i].text, text) !== -1) return true;
+      if (wholeIndex(normalize(prepared[i].speaker), text) !== -1) return true;
     }
     return false;
   }
 
-  var api = { MIN_CHARS: MIN_CHARS, REASONS: REASONS, normalize: normalize, core: core, prepare: prepare, check: check, mentions: mentions };
+  var api = { MIN_CHARS: MIN_CHARS, REASONS: REASONS, normalize: normalize, core: core, prepare: prepare, wholeIndex: wholeIndex, check: check, mentions: mentions };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.CallNotesVerify = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

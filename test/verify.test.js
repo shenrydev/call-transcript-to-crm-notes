@@ -101,3 +101,58 @@ test("a very long quote against a very long turn is checked without delay", () =
   for (let i = 0; i < 50; i++) Verify.check("ab ".repeat(100) + "x", long);
   assert.ok(Date.now() - started < 3000);
 });
+
+// ---- Whole words only ----
+
+const edges = Verify.prepare([
+  { n: 1, speaker: "Art Planner", time: "", text: "We're unable to sign this quarter, so let's start planning." },
+  { n: 2, speaker: "Zo\u00eb", time: "", text: "Caf\u00e9s need 85 seats (able to sign this quarter) and 1250 logins." },
+  { n: 3, speaker: "", time: "", text: "unable to pay, but able to pay later" },
+]);
+
+test("a quote that starts in the middle of a word is not found", () => {
+  const first = Verify.prepare([{ n: 1, speaker: "A", time: "", text: "We're unable to sign this quarter" }]);
+  assert.deepEqual(Verify.check("able to sign this quarter", first), { found: false, turn: -1, reason: Verify.REASONS.missing });
+  assert.equal(Verify.check("unable to sign this quarter", first).found, true);
+});
+
+test("a quote that ends in the middle of a word or a number is not found", () => {
+  assert.equal(Verify.check("unable to sign this quart", edges).found, false);
+  assert.equal(Verify.check("need 85 seats (able to sign this quarter) and 125", edges).found, false);
+  assert.equal(Verify.check("need 85 seats (able to sign this quarter) and 1250", edges).found, true);
+});
+
+test("a quote that starts after an accented letter or a digit is not found", () => {
+  assert.equal(Verify.check("s need 85 seats", edges).found, false);
+  assert.equal(Verify.check("5 seats (able to sign", edges).found, false);
+  assert.equal(Verify.check("85 seats (able to sign", edges).found, true);
+});
+
+test("a quote is found at a later place when the first place is inside a word", () => {
+  // The first "able to sign this quarter" is inside "unable"; the one in turn 2 stands alone.
+  assert.deepEqual(Verify.check("able to sign this quarter", edges), { found: true, turn: 1, reason: "" });
+  assert.deepEqual(Verify.check("able to pay", edges), { found: true, turn: 2, reason: "" });
+});
+
+test("a quote that runs from the first character to the last of a turn is found", () => {
+  assert.equal(Verify.check("unable to pay, but able to pay later", edges).found, true);
+});
+
+test("a name is found only as whole words, in a turn or as a speaker", () => {
+  assert.equal(Verify.mentions("Art", Verify.prepare([{ n: 1, speaker: "A", time: "", text: "let's start" }])), false);
+  assert.equal(Verify.mentions("Ann", Verify.prepare([{ n: 1, speaker: "A", time: "", text: "we are planning" }])), false);
+  assert.equal(Verify.mentions("Ann", Verify.prepare([{ n: 1, speaker: "Joanne Roe", time: "", text: "hello" }])), false);
+  assert.equal(Verify.mentions("Art", edges), true);
+  assert.equal(Verify.mentions("Planner", edges), true);
+  assert.equal(Verify.mentions("Plan", edges), false);
+  assert.equal(Verify.mentions("Zo", edges), false);
+  assert.equal(Verify.mentions("Zo\u00eb", edges), true);
+  assert.equal(Verify.mentions("Ann", Verify.prepare([{ n: 1, speaker: "A", time: "", text: "Thanks, Ann. Ann's team is planning." }])), true);
+});
+
+test("a string of one repeated letter is checked without delay", () => {
+  const started = Date.now();
+  const long = Verify.prepare([{ n: 1, speaker: "A", time: "", text: "a".repeat(150000) }]);
+  for (let i = 0; i < 5; i++) assert.equal(Verify.check("a".repeat(40), long).found, false);
+  assert.ok(Date.now() - started < 3000);
+});

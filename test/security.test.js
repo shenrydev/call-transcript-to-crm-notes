@@ -379,8 +379,14 @@ test("a model's reply reaches the page through the shape check and the quote che
 
 test("the quote check compares plain text and ignores only capitals, spacing and kinds of quote mark and dash", () => {
   const verify = read("verify.js").replace(/\/\/.*$/gm, "");
-  assert.equal(verify.match(/\.indexOf\(text\) !== -1/g).length, 3);
-  assert.match(verify, /if \(prepared\[i\]\.text\.indexOf\(text\) !== -1\) return \{ found: true, turn: i, reason: "" \};/);
+  // One search, used three times: for a quote, for a name in a turn and for a name of a speaker.
+  // It finds plain text, and only where the match starts and ends on whole words.
+  assert.equal(verify.match(/\.indexOf\(/g).length, 2);
+  assert.match(verify, /var at = hay\.indexOf\(text\);/);
+  assert.match(verify, /at = hay\.indexOf\(text, at \+ 1\);/);
+  assert.match(verify, /if \(!WORD_END\.test\(hay\.slice\(Math\.max\(0, at - 2\), at\)\) && !WORD_START\.test\(hay\.slice\(end, end \+ 2\)\)\) return at;/);
+  assert.equal(verify.match(/wholeIndex\(/g).length, 4);
+  assert.match(verify, /if \(wholeIndex\(prepared\[i\]\.text, text\) !== -1\) return \{ found: true, turn: i, reason: "" \};/);
   assert.doesNotMatch(verify, /RegExp|\.match\(|\.search\(|similar|distance|fuzzy|includes\(/i);
   assert.match(verify, /var MIN_CHARS = 8;/);
 });
