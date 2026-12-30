@@ -104,6 +104,47 @@ test("a bracketed time with no name is a turn with no speaker", () => {
   assert.deepEqual(parsed.speakers, []);
 });
 
+// ---- Twelve-hour clock times ----
+
+for (const [line, time] of [
+  ["10:02 AM Dana Lee: hi there", "10:02 AM"],
+  ["[10:02 AM] Dana Lee: hi there", "10:02 AM"],
+  ["(9:05 pm) Dana Lee: hi there", "09:05 PM"],
+  ["[10:02:33 PM] - Dana Lee: hi there", "10:02:33 PM"],
+  ["10:02AM Dana Lee: hi there", "10:02 AM"],
+  ["10:02 a.m. Dana Lee: hi there", "10:02 AM"],
+  ["[10:02 P.M.] Dana Lee: hi there", "10:02 PM"],
+  ["Dana Lee (10:02 AM): hi there", "10:02 AM"],
+  ["Dana Lee [10:02 pm] hi there", "10:02 PM"],
+]) {
+  test(`"${line}" keeps the half of the day with the time and out of the name`, () => {
+    const parsed = Transcript.parse(line);
+    assert.equal(parsed.format, "timestamped");
+    assert.deepEqual(brief(parsed), [[1, "Dana Lee", time, "hi there"]]);
+    assert.deepEqual(parsed.speakers, [{ name: "Dana Lee", turns: 1 }]);
+  });
+}
+
+test("a name and a twelve-hour time on one line take the text from the lines below", () => {
+  const parsed = Transcript.parse(lines("Dana Lee 10:02 AM", "hi there", "", "Omar Vance  10:03 AM", "hello"));
+  assert.equal(parsed.format, "timestamped");
+  assert.deepEqual(brief(parsed), [
+    [1, "Dana Lee", "10:02 AM", "hi there"],
+    [2, "Omar Vance", "10:03 AM", "hello"],
+  ]);
+});
+
+test("a bracketed twelve-hour time with no name is a turn with no speaker", () => {
+  assert.deepEqual(brief(Transcript.parse("[10:02 AM] someone coughs")), [[1, "", "10:02 AM", "someone coughs"]]);
+});
+
+test("a first name that only looks like a half of the day stays a name", () => {
+  assert.deepEqual(brief(Transcript.parse("10:02 Pam Lee: hi there")), [[1, "Pam Lee", "10:02", "hi there"]]);
+  assert.deepEqual(brief(Transcript.parse("10:02 Am Lee: hi there")), [[1, "Am Lee", "10:02", "hi there"]]);
+  assert.deepEqual(brief(Transcript.parse("10:02 Amy: hi there")), [[1, "Amy", "10:02", "hi there"]]);
+  assert.deepEqual(brief(Transcript.parse("10:02 PMO Lead: hi there")), [[1, "PMO Lead", "10:02", "hi there"]]);
+});
+
 // ---- WebVTT ----
 
 const VTT = lines(

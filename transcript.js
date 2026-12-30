@@ -4,7 +4,8 @@
 // It knows five shapes:
 //   1. WebVTT cue files          "00:00:05.000 --> 00:00:09.000" with "<v Name>" or "Name: text"
 //   2. SRT cue files             "00:00:05,000 --> 00:00:09,000" with "Name: text"
-//   3. lines with a timestamp    "[00:12:34] Name: text", "Name (12:34): text", or "Name  12:34" above the text
+//   3. lines with a timestamp    "[00:12:34] Name: text", "Name (12:34): text", or "Name  12:34" above the text,
+//                                with an optional AM or PM after the time
 //   4. "Name: text" lines
 //   5. plain text, where each line is one turn and no speaker is known
 //
@@ -68,9 +69,13 @@
     return two(hours) + ":" + two(minutes) + ":" + two(seconds);
   }
 
-  function cleanTime(text) {
+  // `half` is the "AM" or "PM" written after a twelve-hour time, if any.
+  // It is kept with the time, in capitals: "10:02 AM".
+  function cleanTime(text, half) {
     var parts = /^(\d{1,3}):(\d{2})(?::(\d{2}))?/.exec(text);
-    return parts ? showTime(parts[1], parts[2], parts[3]) : "";
+    if (!parts) return "";
+    var mark = half ? half.replace(/\./g, "").toUpperCase() : "";
+    return showTime(parts[1], parts[2], parts[3]) + (mark !== "" ? " " + mark : "");
   }
 
   // A speaker name: one to four words, each starting with a capital letter
@@ -79,18 +84,22 @@
   // with a lower case word before its colon is not read as a speaker.
   var WORD = "\\p{Lu}[\\p{L}\\p{N}.'\\u2019-]*";
   var LABEL = "(" + WORD + "(?: (?:" + WORD + "|\\d+|\\([^():\\[\\]]{1,24}\\))){0,3})";
-  var TIME = "(\\d{1,3}:\\d{2}(?::\\d{2})?)(?:[.,]\\d{1,3})?";
+  // A time, with an optional "AM" or "PM" after it. That half of the day
+  // is all capitals or all small letters, so a first name such as "Pam" or
+  // "Am" is not taken for one.
+  var HALF = "(?:\\s?(AM|PM|am|pm|A\\.M\\.|P\\.M\\.|a\\.m\\.|p\\.m\\.)(?![\\p{L}\\p{N}]))?";
+  var TIME = "(\\d{1,3}:\\d{2}(?::\\d{2})?)(?:[.,]\\d{1,3})?" + HALF;
   var SHAPES = [
     // "[00:12:34] Name: text", "00:12:34 Name: text", "(12:34) - Name: text"
-    { time: 1, name: 2, text: 3, pattern: new RegExp("^[\\[(]?" + TIME + "[\\])]?\\s*(?:[-|]\\s*)?" + LABEL + "\\s*:(?:\\s+(.*))?$", "u") },
+    { time: 1, half: 2, name: 3, text: 4, pattern: new RegExp("^[\\[(]?" + TIME + "[\\])]?\\s*(?:[-|]\\s*)?" + LABEL + "\\s*:(?:\\s+(.*))?$", "u") },
     // "Name (12:34): text", "Name [00:12:34] text"
-    { name: 1, time: 2, text: 3, pattern: new RegExp("^" + LABEL + "\\s*[\\[(]" + TIME + "[\\])]\\s*:?(?:\\s+(.*))?$", "u") },
+    { name: 1, time: 2, half: 3, text: 4, pattern: new RegExp("^" + LABEL + "\\s*[\\[(]" + TIME + "[\\])]\\s*:?(?:\\s+(.*))?$", "u") },
     // "Name  12:34" on a line of its own, with the text on the lines below
-    { name: 1, time: 2, text: 0, pattern: new RegExp("^" + LABEL + "\\s+" + TIME + "$", "u") },
+    { name: 1, time: 2, half: 3, text: 0, pattern: new RegExp("^" + LABEL + "\\s+" + TIME + "$", "u") },
     // "Name: text"
     { name: 1, time: 0, text: 2, pattern: new RegExp("^" + LABEL + "\\s*:(?:\\s+(.*))?$", "u") },
     // "[00:12:34] text", with no speaker
-    { name: 0, time: 1, text: 2, pattern: new RegExp("^[\\[(]" + TIME + "[\\])]\\s*(.+)$", "u") },
+    { name: 0, time: 1, half: 2, text: 3, pattern: new RegExp("^[\\[(]" + TIME + "[\\])]\\s*(.+)$", "u") },
   ];
 
   var CUE = /^(\d{1,3}:)?(\d{2}):(\d{2})[.,]\d{1,3}\s*-->\s*(?:\d{1,3}:)?\d{2}:\d{2}[.,]\d{1,3}(?:\s.*)?$/;
@@ -112,7 +121,7 @@
       if (name.length > LIMITS.speaker) continue;
       var text = shape.text && match[shape.text] !== undefined ? match[shape.text] : "";
       if (head !== line) text += line.slice(400);
-      return { speaker: name, time: shape.time ? cleanTime(match[shape.time]) : "", text: tidy(text) };
+      return { speaker: name, time: shape.time ? cleanTime(match[shape.time], match[shape.half]) : "", text: tidy(text) };
     }
     return null;
   }
