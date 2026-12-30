@@ -158,6 +158,15 @@ test("editing the commitment words changes what is found", () => {
   assert.deepEqual(quotes(found.steps), ["Pinky promise, it ships."]);
 });
 
+test("a word with a hyphen, a dot, a slash or a plus is matched as plain text", () => {
+  for (const word of ["follow-up", "p.o. number", "and/or", "c++", "sign-off & go"]) {
+    const words = Extract.defaultWords();
+    words.commitment = Extract.parseWords(word, false).words;
+    assert.equal(run("Dana Whitlock: Expect a " + word + " from us.", { words }).steps.length, 1, word);
+    assert.equal(run("Dana Whitlock: Expect nothing from us.", { words }).steps.length, 0, word);
+  }
+});
+
 test("at most 40 steps are kept, and the count says how many matched", () => {
   const text = Array.from({ length: 45 }, (_, i) => "Dana Whitlock: I'll send item " + i + ".").join("\n");
   const found = run(text);

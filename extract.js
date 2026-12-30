@@ -202,7 +202,8 @@
   }
 
   function escapeForPattern(text) {
-    return text.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&");
+    // A hyphen needs no escape outside a set, and escaping one is an error in a Unicode pattern.
+    return text.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
   }
 
   // One pattern for a list of words. Each word must begin at the start of
