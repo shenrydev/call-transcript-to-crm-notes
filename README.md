@@ -253,6 +253,8 @@ This is one of a series of open source GTM tools. Each one is free, has no signu
 | [Pipeline Coverage Calculator](https://seankhenry.com/tools/pipeline-coverage-calculator) | Whether you have enough pipeline to hit the number, and how much more you need if you do not. Runs in the browser. | [Source](https://github.com/shenrydev/pipeline-coverage-calculator) |
 | [ICP Account Scorer](https://seankhenry.com/tools/icp-account-scorer) | Scores every account in a CSV against your ideal customer profile, with a tier and the reasons. Runs in the browser. | [Source](https://github.com/shenrydev/ICP-account-scorer) |
 | [Account Research Brief](https://seankhenry.com/tools/account-research-brief) | Turns text you paste about one account into a one-page brief with fixed sections and every signal quoted. Runs in the browser. | [Source](https://github.com/shenrydev/account-research-brief) |
+| [Sales Capacity Planner](https://seankhenry.com/tools/sales-capacity-planner) | How many reps you need, hired by when, to hit the number, from your own quota, ramp, attrition and hiring plan. Runs in the browser. | [Source](https://github.com/shenrydev/sales-capacity-planner) |
+| [CAC Payback and LTV Calculator](https://seankhenry.com/tools/cac-payback-ltv-calculator) | Works out customer acquisition cost, payback period and lifetime value from your own numbers, and shows which definition each one uses. Runs in the browser. | [Source](https://github.com/shenrydev/cac-payback-ltv-calculator) |
 
 ## Contributing
 

@@ -1,6 +1,6 @@
 {
   "name": "call-transcript-to-crm-notes",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Paste one sales call transcript and get CRM-ready notes with fixed sections, every next step quoted from the transcript. Runs entirely in the browser.",
   "license": "MIT",

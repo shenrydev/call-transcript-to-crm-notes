@@ -846,11 +846,13 @@ test("the README lists every other tool in the series, each with its page and it
       ["https://seankhenry.com/tools/pipeline-coverage-calculator", "https://github.com/shenrydev/pipeline-coverage-calculator"],
       ["https://seankhenry.com/tools/icp-account-scorer", "https://github.com/shenrydev/ICP-account-scorer"],
       ["https://seankhenry.com/tools/account-research-brief", "https://github.com/shenrydev/account-research-brief"],
+      ["https://seankhenry.com/tools/sales-capacity-planner", "https://github.com/shenrydev/sales-capacity-planner"],
+      ["https://seankhenry.com/tools/cac-payback-ltv-calculator", "https://github.com/shenrydev/cac-payback-ltv-calculator"],
     ]
   );
   assert.doesNotMatch(section, /call-transcript-to-crm-notes/i);
   assert.match(section, /This is one of a series of open source GTM tools\./);
-  assert.equal(rows.length, 14);
+  assert.equal(rows.length, 16);
   assert.doesNotMatch(section, /one of (\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen)\b/i);
 });
 
