@@ -262,7 +262,8 @@
   var UNITS =
     "seats|users|licenses|licences|logins|reps|sellers|agents|people|employees|staff|planners|teams|locations|sites|depots|stores|offices|warehouses|customers|accounts|contacts|records|leads|deals|" +
     "calls|months|weeks|days|years|hours|minutes";
-  var NUMBER = "\\d[\\d,]*(?:\\.\\d+)?";
+  // Digits, with a comma only between digits, so the comma after "$50,000," is not taken.
+  var NUMBER = "\\d+(?:,\\d+)*(?:\\.\\d+)?";
   var SCALE = "(?:k|m|mm|bn|b|million|billion|thousand)";
   var NUMBER_KINDS = [
     {

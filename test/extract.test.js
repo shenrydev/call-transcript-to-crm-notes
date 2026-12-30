@@ -255,6 +255,22 @@ test("money, percentages and counts with a unit are found with who said them", (
   ]);
 });
 
+test("a comma after an amount is not part of the amount", () => {
+  const found = run(lines("Odette Farnsby: Our budget is $50,000, maybe $60,000; not 1,200,000 dollars, and 85 seats, or 12%, at most."));
+  assert.deepEqual(found.numbers.map((number) => [number.kind, number.text]), [
+    ["Money", "$50,000"],
+    ["Money", "$60,000"],
+    ["Money", "1,200,000 dollars"],
+    ["Percent", "12%"],
+    ["Count", "85 seats"],
+  ]);
+  assert.equal(found.fields.find((row) => row.field === "Budget stated").value, "$50,000");
+});
+
+test("an amount at the end of a list or a sentence keeps only its own digits", () => {
+  assert.deepEqual(run("A Person: It was $5, $10,, or $1,500.50, I think. Then EUR 2,5 and $3,.").numbers.map((number) => number.text), ["$5", "$10", "$1,500.50", "EUR 2,5", "$3"]);
+});
+
 test("the same number said twice is listed once", () => {
   assert.equal(run(lines("A Person: 85 seats.", "B Person: Yes, 85 seats.")).numbers.length, 1);
 });
