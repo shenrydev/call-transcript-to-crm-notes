@@ -93,10 +93,12 @@
   // Each kind of date the rules know. Fixed patterns, never built from pasted text.
   var KINDS = [
     { kind: "iso", pattern: new RegExp("(?<![\\p{L}\\p{N}-])" + YEAR + "-(\\d{2})-(\\d{2})(?![\\p{L}\\p{N}-])", "giu") },
-    { kind: "monthDay", pattern: new RegExp(START + MONTH + "\\s(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s" + YEAR + ")?" + END, "giu") },
-    { kind: "dayMonth", pattern: new RegExp(START + "(\\d{1,2})(?:st|nd|rd|th)?\\s(?:of\\s)?" + MONTH + "(?:,?\\s" + YEAR + ")?" + END, "giu") },
+    // "March 5,000 units" and "April 2.5 million" hold a number, not a day:
+    // a day is not followed by a comma or a point and a digit, and does not follow one.
+    { kind: "monthDay", pattern: new RegExp(START + MONTH + "\\s(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s" + YEAR + ")?" + END + "(?![.,]\\d)", "giu") },
+    { kind: "dayMonth", pattern: new RegExp(START + "(?<!\\d[.,])(\\d{1,2})(?:st|nd|rd|th)?\\s(?:of\\s)?" + MONTH + "(?:,?\\s" + YEAR + ")?" + END, "giu") },
     { kind: "monthYear", pattern: new RegExp(START + MONTH + ",?\\s" + YEAR + END, "giu") },
-    { kind: "word", pattern: new RegExp(START + "(today|tonight|tomorrow|end of (?:the )?day)" + END, "giu") },
+    { kind: "word", pattern: new RegExp(START + "(today|tonight|(?:the )?day after tomorrow|tomorrow|end of (?:the )?day)" + END, "giu") },
     { kind: "weekday", pattern: new RegExp(START + "(by|on|this|next|until|before|coming)\\s(?:the\\s)?(?:(next|this|coming)\\s)?" + WEEKDAY + END, "giu") },
     { kind: "nextSpan", pattern: new RegExp(START + "next\\s(week|month|quarter)" + END, "giu") },
     { kind: "endOf", pattern: new RegExp(START + "end of\\s(?:(the|this|next)\\s)?(week|month|quarter|year)" + END, "giu") },
@@ -105,6 +107,47 @@
     { kind: "dayOfMonth", pattern: new RegExp(START + "(?:by|on|before|until)\\sthe\\s(\\d{1,2})(?:st|nd|rd|th)" + END, "giu") },
     { kind: "quarter", pattern: new RegExp(START + "Q([1-4])(?:\\s(?:of\\s)?" + YEAR + ")?" + END, "gu") },
   ];
+
+  // "end of day" on its own means the day of the call. With a day beside
+  // it, as in "end of day Friday" or "tomorrow, by end of day", it means
+  // that day, so the two are read as one date.
+  var END_OF_DAY = /^end of (?:the )?day$/i;
+  var DAY_AFTER = new RegExp("^,?\\s(?:on\\s)?(?:(next|this|coming)\\s)?" + WEEKDAY + END, "iu");
+  var GAP_AFTER = /^,?\s$/;
+  var GAP_BEFORE = /^,?\s(?:(?:by|at|before)\s)?(?:the\s)?$/i;
+  // The kinds that name one day.
+  var ONE_DAY = ["iso", "monthDay", "dayMonth", "word", "weekday", "dayOfMonth"];
+
+  function isOneDay(item) {
+    return ONE_DAY.indexOf(item.kind) !== -1 && !END_OF_DAY.test(item.text);
+  }
+
+  // Joins each "end of day" to the day said right after it or right
+  // before it. `kept` is in the order of the line and nothing in it overlaps.
+  function joinEndOfDay(text, kept) {
+    for (var i = 0; i < kept.length; i++) {
+      var item = kept[i];
+      if (item.kind !== "word" || !END_OF_DAY.test(item.text)) continue;
+      var end = item.index + item.text.length;
+      var next = i + 1 < kept.length ? kept[i + 1] : null;
+      var before = i > 0 ? kept[i - 1] : null;
+      var bare = DAY_AFTER.exec(text.slice(end, end + 40));
+      if (bare !== null) {
+        // "end of day Friday", "end of day on Friday", "end of day next Friday".
+        var stop = end + bare[0].length;
+        if (next !== null && next.index < stop) kept.splice(i + 1, 1);
+        kept[i] = { text: text.slice(item.index, stop), index: item.index, kind: "weekday", parts: ["", bare[1], bare[2]] };
+      } else if (next !== null && isOneDay(next) && GAP_AFTER.test(text.slice(end, next.index))) {
+        // "end of day tomorrow", "end of day March 3".
+        kept.splice(i, 2, { text: text.slice(item.index, next.index + next.text.length), index: item.index, kind: next.kind, parts: next.parts });
+      } else if (before !== null && isOneDay(before) && GAP_BEFORE.test(text.slice(before.index + before.text.length, item.index))) {
+        // "by Friday end of day", "tomorrow, by end of day".
+        kept.splice(i - 1, 2, { text: text.slice(before.index, end), index: before.index, kind: before.kind, parts: before.parts });
+        i--;
+      }
+    }
+    return kept;
+  }
 
   // Every date in a line, in the order it appears. Where two readings
   // overlap, the longer one wins, so "the 15th of January" is one date.
@@ -132,9 +175,10 @@
       });
       if (!clash) kept.push(item);
     });
-    return kept.sort(function (a, b) {
+    kept.sort(function (a, b) {
       return a.index - b.index;
     });
+    return joinEndOfDay(text, kept);
   }
 
   function countOf(word) {
@@ -213,7 +257,8 @@
     var label = "";
     var monday = call - today.weekday;
     if (found.kind === "word") {
-      count = /tomorrow/i.test(parts[0]) ? call + 1 : call;
+      // "end of day" with no day beside it is the day of the call.
+      count = /day after tomorrow/i.test(parts[0]) ? call + 2 : /tomorrow/i.test(parts[0]) ? call + 1 : call;
     } else if (found.kind === "weekday") {
       var target = DAYS.indexOf(parts[2].toLowerCase());
       var following = /^next$/i.test(parts[0]) || /^next$/i.test(parts[1] || "");

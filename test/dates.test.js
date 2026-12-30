@@ -231,3 +231,69 @@ test("the module never asks the clock for today's date", () => {
   assert.doesNotMatch(code, /Date\.now|new Date\(\)|performance/);
   assert.equal(code.match(/new Date\(/g).length, 1);
 });
+
+// ---- End of day with a day after it, and the day after tomorrow ----
+
+for (const [line, text, label] of [
+  ["I'll send it by end of day Friday.", "end of day Friday", "2026-12-18"],
+  ["by end of the day Friday", "end of the day Friday", "2026-12-18"],
+  ["by end of day on Friday", "end of day on Friday", "2026-12-18"],
+  ["by end of day next Friday", "end of day next Friday", "2026-12-25"],
+  ["by end of day this Thursday", "end of day this Thursday", "2026-12-17"],
+  ["by end of day, Monday", "end of day, Monday", "2026-12-21"],
+  ["by end of day tomorrow", "end of day tomorrow", "2026-12-16"],
+  ["by end of day the day after tomorrow", "end of day the day after tomorrow", "2026-12-17"],
+  ["by end of day today", "end of day today", "2026-12-15"],
+  ["by end of day March 3", "end of day March 3", "2027-03-03"],
+  ["by end of day on the 20th", "end of day on the 20th", "2026-12-20"],
+  ["by end of day 2027-01-04", "end of day 2027-01-04", "2027-01-04"],
+  ["by Friday end of day", "by Friday end of day", "2026-12-18"],
+  ["tomorrow, by end of day", "tomorrow, by end of day", "2026-12-16"],
+  ["by end of day", "end of day", "2026-12-15"],
+  ["by the end of the day.", "end of the day", "2026-12-15"],
+]) {
+  test(`"${line}" is ${label}`, () => {
+    const date = one(line, "2026-12-15");
+    assert.equal(date.text, text);
+    assert.equal(date.label, label);
+    assert.equal(date.iso, label);
+  });
+}
+
+test("end of day stays the call date when the day after it belongs to something else", () => {
+  assert.deepEqual(worked("Send it by end of day. Friday works for the demo.", "2026-12-15"), ["end of day = 2026-12-15"]);
+  assert.deepEqual(worked("by end of day and then again on Friday", "2026-12-15"), ["end of day = 2026-12-15", "on Friday = 2026-12-18"]);
+});
+
+test("end of day with a weekday after it is shown as said when no call date is set", () => {
+  assert.deepEqual(worked("by end of day Friday"), ["end of day Friday = "]);
+});
+
+for (const [line, label] of [
+  ["the day after tomorrow", "2026-12-17"],
+  ["I'll call you day after tomorrow.", "2026-12-17"],
+  ["The Day After Tomorrow", "2026-12-17"],
+  ["tomorrow", "2026-12-16"],
+]) {
+  test(`"${line}" is ${label}`, () => {
+    assert.equal(one(line, "2026-12-15").label, label);
+  });
+}
+
+test("the day after tomorrow crosses a month end and a year end", () => {
+  assert.equal(one("the day after tomorrow", "2026-12-30").label, "2027-01-01");
+  assert.equal(one("the day after tomorrow", "2028-02-28").label, "2028-03-01");
+});
+
+// ---- A month and a number that is not a day ----
+
+for (const line of ["March 5,000 units", "we shipped March 12,500 units", "in April 2.5 million", "May 3,200", "June 30,000 was the target"]) {
+  test(`"${line}" holds no date, since the number is not a day`, () => {
+    assert.deepEqual(worked(line, "2026-12-15"), []);
+  });
+}
+
+test("a month and a day followed by a comma and words is still a date", () => {
+  assert.deepEqual(worked("On March 5, we go live. Then March 6, 2027, we review.", "2026-12-15"), ["March 5 = 2027-03-05", "March 6, 2027 = 2027-03-06"]);
+  assert.deepEqual(worked("by March 5.", "2026-12-15"), ["March 5 = 2027-03-05"]);
+});

@@ -232,7 +232,7 @@ test("a pattern is only ever built from fixed text or from words that were escap
   assert.match(extract, /return text\.replace\(\/\[\.\*\+\?\^\$\{\}\(\)\|\[\\\]\\\\\\\/\]\/g, "\\\\\$&"\);/);
   assert.match(extract, /return new RegExp\("\(\?:\^\|\[\^\\\\p\{L\}\\\\p\{N\}\]\)\(" \+ parts\.join\("\|"\) \+ "\)", "iu"\);/);
   // The other six in extract.js, and all of those in the two readers, are joined from constants in the file.
-  assert.equal(read("dates.js").match(/new RegExp\(/g).length, 12);
+  assert.equal(read("dates.js").match(/new RegExp\(/g).length, 13);
   assert.equal(read("transcript.js").match(/new RegExp\(/g).length, 5);
   for (const name of ["dates.js", "transcript.js"]) {
     [...read(name).matchAll(/new RegExp\(([^\n]*)/g)].forEach((m) => assert.match(m[1], /^(?:START|"\(\?<!|"\^)[^\n]*(?:WORD|LABEL|TIME|MONTH|YEAR|WEEKDAY|COUNT|START|END)\b/, name + ": " + m[1]));
