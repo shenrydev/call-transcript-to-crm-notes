@@ -7,8 +7,8 @@ const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["guard.js", "transcript.js", "dates.js", "extract.js", "sample.js", "verify.js", "notes.js", "report.js", "csv.js", "ai.js", "net.js", "app.js"];
-const pure = ["transcript.js", "dates.js", "extract.js", "sample.js", "verify.js", "notes.js", "report.js", "csv.js", "ai.js"];
+const scripts = ["guard.js", "transcript.js", "dates.js", "extract.js", "sample.js", "verify.js", "notes.js", "report.js", "csv.js", "talk.js", "followup.js", "ai.js", "net.js", "app.js"];
+const pure = ["transcript.js", "dates.js", "extract.js", "sample.js", "verify.js", "notes.js", "report.js", "csv.js", "talk.js", "followup.js", "ai.js"];
 const html = read("index.html");
 const Ai = require("../ai.js");
 const Sample = require("../sample.js");
@@ -391,6 +391,79 @@ test("the quote check compares plain text and ignores only capitals, spacing and
   assert.match(verify, /var MIN_CHARS = 8;/);
 });
 
+// ---- The talk time count and the follow-up email draft ----
+
+test("the page cannot send email: no mail link, no form, no send button, and the draft box is read-only", () => {
+  assert.doesNotMatch(html, /mailto:|<form\b|type="submit"|formaction|\saction=/i);
+  for (const name of scripts.filter((item) => item !== "report.js")) assert.doesNotMatch(read(name), /mailto|sendBeacon|\.submit\(|window\.open|\.open\(/i, name);
+  // report.js names the mail scheme once, in the list of schemes it defuses in the Markdown.
+  assert.equal(read("report.js").match(/mailto/g).length, 1);
+  assert.match(read("report.js"), /\.replace\(\/\\b\(https\?\|ftp\|mailto\|javascript\|data\|file\|vbscript\):\/gi, "\$1\\\\:"\)/);
+  assert.match(html, /<textarea id="followup-text" rows="14" readonly spellcheck="false"/);
+  assert.match(POLICY, /form-action 'none'/);
+  const buttons = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)].map((m) => m[1].trim());
+  assert.ok(buttons.includes("Copy the email draft"));
+  // The one Send button is the AI request. The only button that names email copies text.
+  assert.deepEqual(buttons.filter((words) => /send/i.test(words)), ["Send"]);
+  assert.deepEqual(buttons.filter((words) => /mail/i.test(words)), ["Copy the email draft"]);
+});
+
+test("the draft leaves the page one way only: the copy button, through the one clipboard call", () => {
+  const app = read("app.js");
+  assert.deepEqual(app.match(/[^\n]*\.followUp\b[^\n]*/g).map((line) => line.trim()), [
+    "notes.followUp = FollowUp.fromRules(extraction, now.callDate);",
+    "renderFollowUp(notes.followUp);",
+    "aiNotes.followUp = FollowUp.fromAi(aiNotes, plan.turns, plan.context, Verify, Extract, Dates);",
+    "var draft = shownNotes().followUp;",
+  ]);
+  assert.match(app, /var draft = shownNotes\(\)\.followUp;\s*if \(draft\.empty\) return;\s*copyText\(draft\.text, "Email draft copied\. Nothing was sent\.", "Copy this email draft", "followup-status"\);/);
+  assert.equal(app.match(/draft\.text/g).length, 2);
+  assert.match(app, /byId\("followup-text"\)\.value = draft\.text;/);
+  assert.equal(app.match(/copyText\(/g).length, 3);
+});
+
+test("the draft builder is never given a model's reply, only checked notes, the sent turns and the rule modules", () => {
+  const app = read("app.js");
+  assert.equal(app.match(/FollowUp\./g).length, 2);
+  assert.doesNotMatch(app, /FollowUp\.[a-zA-Z]+\([^)]*(reply|outcome|apiKey|result)/);
+  const code = read("followup.js").replace(/\/\/.*$/gm, "");
+  // Its own check of every quote, against the turns that were sent.
+  assert.equal(code.match(/verify\.check\(/g).length, 1);
+  assert.match(code, /var checked = verify\.check\(item && item\.quote, prepared\);\s*if \(!checked\.found\) return;/);
+  // The words that go into the draft come from the turn, never from the item.
+  assert.match(code, /var turn = turns\[checked\.turn\];\s*var line = lineOf\(turn\.text, item\.quote, verify, Extract\);/);
+  assert.match(code, /steps\.push\(\{ text: line, owner: turn\.speaker, due: due \? due\.label : "", dueText: dates\.length > 0 \? \(due \|\| dates\[0\]\)\.text : "" \}\);/);
+  assert.doesNotMatch(code, /item\.(text|owner|due|detail|label|where|speaker|time|reason)\b|unverified/);
+  // lineOf returns pieces of the turn only.
+  const lineOf = code.slice(code.indexOf("function lineOf("), code.indexOf("function fromAi("));
+  assert.deepEqual(lineOf.match(/return [^;]+;/g), [
+    "return piece.length > LIMITS.line ? Extract.quoteAround(piece, at) : piece;",
+    "return turnText.length > LIMITS.line ? Extract.quoteAround(turnText, Math.max(0, place)) : turnText;",
+  ]);
+});
+
+test("the talk time count is made from the turns alone, by the one module, and never from a reply", () => {
+  const app = read("app.js");
+  assert.deepEqual(app.match(/Talk\.measure\([^)]*\)/g), ["Talk.measure(parsed.turns)", "Talk.measure(parsed.turns)"]);
+  assert.match(app, /aiNotes\.talk = plan\.talk;/);
+  assert.doesNotMatch(read("ai.js"), /talk|followUp|follow-up|email/i);
+  assert.doesNotMatch(read("net.js"), /talk|followUp|follow-up|email/i);
+});
+
+test("the docs say the draft is rule-built, copy only, and that the page never sends email", () => {
+  const readme = read("README.md").replace(/\s+/g, " ");
+  const security = read("SECURITY.md").replace(/\s+/g, " ");
+  const page = html.replace(/\s+/g, " ");
+  assert.match(readme, /The page never sends email/);
+  assert.match(readme, /No model-written text ever goes into the draft/);
+  assert.match(security, /The page never sends email/);
+  assert.match(security, /no mail link/);
+  assert.match(security, /No model-written text ever goes into the draft/);
+  assert.match(page, /This page never sends email\. It has no send button and no mail link: the draft is text to copy and nothing more\./);
+  assert.match(page, /A model never writes any of it\./);
+  for (const text of [readme, security, page]) assert.doesNotMatch(text, /talk[- ]time (benchmark|target)|ideal (talk|share)|should (talk|listen)|talk[- ]to[- ]listen ratio of/i);
+});
+
 // ---- Nothing is kept, and nothing is read from the address ----
 
 test("the page never reads or writes its own address, so a transcript cannot end up in a link", () => {
@@ -471,7 +544,7 @@ test("the Markdown and the CSV are built from the notes alone and are never give
   const app = read("app.js");
   assert.deepEqual(app.match(/Report\.buildMarkdown\([^;]*\)/g).map((call) => call.slice(0, 34)), ["Report.buildMarkdown(shownNotes())", "Report.buildMarkdown(shownNotes())"]);
   assert.deepEqual(app.match(/Csv\.build\([^;]*?\)\)/g), ["Csv.build(shownNotes())"]);
-  for (const name of ["report.js", "csv.js", "notes.js", "verify.js", "extract.js", "transcript.js", "dates.js", "sample.js"]) assert.doesNotMatch(read(name).replace(/\/\/.*$/gm, ""), /apiKey|\bkey\b/i, name);
+  for (const name of ["report.js", "csv.js", "notes.js", "verify.js", "extract.js", "transcript.js", "dates.js", "sample.js", "talk.js", "followup.js"]) assert.doesNotMatch(read(name).replace(/\/\/.*$/gm, ""), /apiKey|\bkey\b/i, name);
 });
 
 test("the page itself links to three fixed places, each with rel noopener", () => {
@@ -519,6 +592,7 @@ test("the list of files in the project is pinned", () => {
     "csv.js",
     "dates.js",
     "extract.js",
+    "followup.js",
     "guard.js",
     "index.html",
     "net.js",
@@ -528,16 +602,19 @@ test("the list of files in the project is pinned", () => {
     "sample.js",
     "screenshot.png",
     "style.css",
+    "talk.js",
     "test/ai.test.js",
     "test/csv.test.js",
     "test/dates.test.js",
     "test/extract.test.js",
+    "test/followup.test.js",
     "test/net.test.js",
     "test/notes.test.js",
     "test/page.test.js",
     "test/report.test.js",
     "test/sample.test.js",
     "test/security.test.js",
+    "test/talk.test.js",
     "test/transcript.test.js",
     "test/verify.test.js",
     "transcript.js",
@@ -628,10 +705,10 @@ test("the styles set no fixed width that could push a narrow screen sideways, an
 
 test("every control on the page has a label, and every button has words on it", () => {
   const ids = [...html.matchAll(/<(?:input|select|textarea)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ["call-title", "call-date", "transcript", "commitment-words", "objection-words", "look-for", "crm-fields", "notes-view", "copy-text", "provider", "model", "api-key", "range-from", "range-to", "ai-preview-body"]);
+  assert.deepEqual(ids, ["call-title", "call-date", "transcript", "commitment-words", "objection-words", "look-for", "crm-fields", "notes-view", "followup-text", "copy-text", "provider", "model", "api-key", "range-from", "range-to", "ai-preview-body"]);
   ids.forEach((id) => assert.match(html, new RegExp(`<label for="${id}"`), `${id} has no label`));
   const buttons = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)];
-  assert.equal(buttons.length, 14);
+  assert.equal(buttons.length, 15);
   buttons.forEach((m) => {
     assert.ok(m[1].trim().length > 3, m[0]);
     assert.match(m[0], /type="button"/);

@@ -558,6 +558,26 @@ legend {
   margin: 0.15rem 0 0;
 }
 
+/* The talk time table. Its numbers sit in narrower columns than the names. */
+.talk th:first-child {
+  width: 26%;
+}
+
+/* A label inside each cell, shown only when the header row is hidden. */
+.cell-label {
+  display: none;
+  color: var(--muted);
+}
+
+#notes-talk .notes-section,
+#followup {
+  margin-top: 1.25rem;
+}
+
+#followup textarea {
+  font-size: 0.85rem;
+}
+
 /* On a narrow screen each field becomes a short block instead of a row. */
 @media (max-width: 560px) {
   .fields thead {
@@ -581,6 +601,14 @@ legend {
   .fields td {
     padding: 0.1rem 0;
     border-top: 0;
+  }
+
+  .talk th:first-child {
+    width: auto;
+  }
+
+  .cell-label {
+    display: inline;
   }
 }
 

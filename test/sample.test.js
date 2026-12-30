@@ -140,3 +140,25 @@ test("the README table for the example states these figures", () => {
   ])
     assert.ok(readme.includes(row), row);
 });
+
+// ---- Talk time and the email draft ----
+
+const Talk = require("../talk.js");
+const FollowUp = require("../followup.js");
+
+test("the README talk time table for the example states the figures the count gives", () => {
+  const talk = Talk.measure(parsed.turns);
+  assert.ok(readme.includes("Talk time for the example, " + talk.totalWords + " words in " + talk.totalTurns + " turns:"));
+  assert.equal(talk.rows.length, 4);
+  talk.rows.forEach((row) => {
+    const line = "| " + [row.speaker, row.turns, row.words, row.wordShare, row.timeShare, row.longestWords + " words, at " + row.longestWhere].join(" | ") + " |";
+    assert.ok(readme.includes(line), line);
+  });
+});
+
+test("the README states what the email draft for the example holds", () => {
+  const draft = FollowUp.fromRules(found, Sample.CALL_DATE);
+  const count = draft.text.trimEnd().split("\n").length;
+  assert.ok(readme.includes("| Follow-up email draft | " + draft.steps.length + " next steps and " + draft.questions.length + " open questions, in " + count + " lines |"));
+  assert.ok(readme.includes("```text\n1. " + draft.steps[0] + "\n```"));
+});

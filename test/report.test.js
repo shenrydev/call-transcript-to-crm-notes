@@ -170,3 +170,103 @@ test("hostile text in a model's reply is escaped the same way", () => {
   assert.doesNotMatch(text, /<img|!\[x\]\(https:/);
   assert.equal(text.split("\n").filter((line) => line.startsWith("| Timeline"))[0].replace(/\\\|/g, "").split("|").length, 5);
 });
+
+// ---- The talk time table and the follow-up email draft ----
+
+const Talk = require("../talk.js");
+const FollowUp = require("../followup.js");
+const exampleExtraction = Extract.extract(parsed, { callDate: Sample.CALL_DATE, sellers: Sample.SELLERS, words, fields: Extract.defaultFields() }, Dates);
+const withExtras = Object.assign({}, example, { talk: Talk.measure(parsed.turns), followUp: FollowUp.fromRules(exampleExtraction, Sample.CALL_DATE) });
+const fullMd = Report.buildMarkdown(withExtras);
+const part = (text, heading) => {
+  const from = text.indexOf("## " + heading);
+  const to = text.indexOf("\n## ", from + 1);
+  return from === -1 ? "" : text.slice(from, to === -1 ? text.indexOf("\n---\n", from) : to);
+};
+
+test("notes made without the two additions give the same Markdown as before", () => {
+  assert.equal(Report.buildMarkdown(example), md);
+  assert.ok(!md.includes("## Talk time by speaker"));
+  assert.ok(!md.includes("## Follow-up email draft"));
+  assert.equal(fullMd.indexOf(md.slice(0, md.indexOf("\n---\n"))), 0);
+});
+
+test("the talk time table comes after the seven sections, with the example's figures", () => {
+  assert.ok(fullMd.indexOf("## Open questions not answered on the call") < fullMd.indexOf("## Talk time by speaker"));
+  const talk = part(fullMd, "Talk time by speaker");
+  assert.ok(talk.includes("| Speaker | Turns | Words | Share of words | Share of time | Longest turn |\n|---|---|---|---|---|---|\n"));
+  assert.ok(talk.includes("| Maren Solvik | 10 | 104 | 36.4% | 24.4% | 25 words, at 00:05:08 |"));
+  assert.ok(talk.includes("| Odette Farnsby | 10 | 131 | 45.8% | 56.0% | 24 words, at 00:00:38 |"));
+  assert.ok(talk.includes("| Kwame Lindqvist | 3 | 32 | 11.2% | 10.4% | 19 words, at 00:01:40 |"));
+  assert.ok(talk.includes("| Ibrahim Castellane | 2 | 19 | 6.6% | 9.2% | 12 words, at 00:02:05 |"));
+  assert.ok(talk.includes("The last turn has no end time, so it is left out of the time shares."));
+  assert.ok(talk.includes("These are counts, not a judgement"));
+});
+
+test("with no timestamps the table has no time column and the reason is given", () => {
+  const read = Transcript.parse("Ann Roe: one two three\nBo Lim: four");
+  const text = Report.buildMarkdown(Object.assign(rulesNotes("Ann Roe: one two three\nBo Lim: four"), { talk: Talk.measure(read.turns) }));
+  assert.ok(text.includes("| Speaker | Turns | Words | Share of words | Longest turn |\n|---|---|---|---|---|\n| Ann Roe | 1 | 3 | 75.0% | 3 words, at turn 1 |\n| Bo Lim | 1 | 1 | 25.0% | 1 word, at turn 2 |"));
+  assert.ok(text.includes("_Share of time is not shown, because the transcript has no timestamps._"));
+});
+
+test("with no speaker names the talk time part says so and has no table", () => {
+  const read = Transcript.parse("just some plain words\nand more");
+  const talk = part(Report.buildMarkdown(Object.assign(rulesNotes("just some plain words\nand more"), { talk: Talk.measure(read.turns) })), "Talk time by speaker");
+  assert.ok(talk.includes("The transcript has no speaker names"));
+  assert.ok(!talk.includes("| Speaker |"));
+});
+
+test("a hostile speaker name is escaped in the talk time table and cannot add a column or a row", () => {
+  const name = "Evil | Name <b> [x](https://evil.example) `code`";
+  const notes = Object.assign(rulesNotes("Ann Roe: hello there"), { talk: Talk.measure([{ n: 1, speaker: name, time: "00:01", text: "a b" }, { n: 2, speaker: "Bo", time: "00:02\n| x | y |", text: "c" }]) });
+  const talk = part(Report.buildMarkdown(notes), "Talk time by speaker");
+  const rows = talk.split("\n").filter((line) => line.startsWith("| "));
+  assert.equal(rows.length, 3);
+  rows.forEach((row) => assert.equal(row.replace(/\\\|/g, "").split("|").length, 7, row));
+  assert.ok(talk.includes("Evil \\| Name &lt;b&gt; \\[x\\](https\\://evil.example) \\`code\\`"));
+});
+
+test("a figure that is not a count or a share is escaped like any other value", () => {
+  const notes = Object.assign(rulesNotes("Ann Roe: hello there"), { talk: { title: "Talk time by speaker", empty: false, named: true, timed: true, note: "n", timeNote: "t", rows: [{ speaker: "A", turns: "<b>", words: "1|2", wordShare: "[x](y)", timeShare: "`z`", longestWords: "#", longestWhere: "*a*" }] } });
+  const talk = part(Report.buildMarkdown(notes), "Talk time by speaker");
+  assert.ok(talk.includes("| A | &lt;b&gt; | 1\\|2 | \\[x\\](y) | \\`z\\` | \\# words, at \\*a\\* |"));
+});
+
+test("the follow-up email draft comes last, with every line of the plain draft in it", () => {
+  assert.ok(fullMd.indexOf("## Talk time by speaker") < fullMd.indexOf("## Follow-up email draft"));
+  const draft = part(fullMd, "Follow-up email draft");
+  assert.ok(draft.includes("**Subject:** Follow-up from our call on 2026-12-15"));
+  assert.ok(draft.includes("Hello \\[Name\\],"));
+  assert.ok(draft.includes('1. Owner: Ibrahim Castellane. Due: 2026-12-18. Said on the call: "I\'ll send the integration guide and a sample export by Friday."'));
+  assert.ok(draft.includes('2. Asked by Kwame Lindqvist: "What happens to our data if we cancel?"'));
+  assert.ok(draft.includes("Best regards,  \n\\[Your name\\]"));
+  assert.ok(draft.includes("This page does not send email."));
+  assert.ok(fullMd.trimEnd().endsWith(Report.FOOTER));
+});
+
+test("hostile text in a draft line is escaped in the Markdown and cannot start a heading, a link or markup", () => {
+  const said = 'I\'ll send <img src=x onerror=alert(1)> and [a link](https://evil.example) and # not a heading | tomorrow.';
+  const read = Transcript.parse("Ann Roe: " + said);
+  const extraction = Extract.extract(read, { callDate: "2026-12-15", sellers: [], words: Extract.defaultWords(), fields: Extract.defaultFields() }, Dates);
+  const draft = part(Report.buildMarkdown(Object.assign(rulesNotes("Ann Roe: " + said), { followUp: FollowUp.fromRules(extraction, "2026-12-15") })), "Follow-up email draft");
+  assert.ok(!draft.includes("<img"));
+  assert.ok(draft.includes("&lt;img src=x onerror=alert(1)&gt;"));
+  assert.ok(draft.includes("\\[a link\\](https\\://evil.example)"));
+  assert.ok(draft.includes("\\# not a heading \\|"));
+  assert.equal(draft.split("\n").filter((line) => /^#/.test(line)).length, 1);
+});
+
+test("an empty draft is written as its note alone", () => {
+  const draft = part(Report.buildMarkdown(Object.assign(rulesNotes("Ann Roe: Hello.\nBo Lim: Hello."), { followUp: FollowUp.fromRules({}, "") })), "Follow-up email draft");
+  assert.ok(draft.includes("There is nothing to draft from"));
+  assert.ok(!draft.includes("Subject"));
+});
+
+test("the draft in the Markdown of AI notes holds no made-up quote and none of the model's words", () => {
+  const notes = Object.assign({}, aiNotes, { followUp: FollowUp.fromAi(aiNotes, parsed.turns, input, Verify, Extract, Dates) });
+  const draft = part(Report.buildMarkdown(notes), "Follow-up email draft");
+  assert.ok(draft.includes('1. Owner: Ibrahim Castellane. Due: 2026-12-18. Said on the call: "I\'ll send the integration guide and a sample export by Friday."'));
+  for (const words of [MADE_UP, "Sign the order form", "Send the guide", "A discovery call.", "Who signs?", "order form"]) assert.ok(!draft.includes(words), words);
+  assert.ok(draft.includes("Built by fixed rules, not by the model."));
+});

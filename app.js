@@ -14,6 +14,8 @@
   var Notes = window.CallNotesNotes;
   var Report = window.CallNotesReport;
   var Csv = window.CallNotesCsv;
+  var Talk = window.CallNotesTalk;
+  var FollowUp = window.CallNotesFollowUp;
   var Ai = window.CallNotesAi;
   var Net = window.CallNotesNet;
 
@@ -206,7 +208,13 @@
 
   function rulesNotes() {
     var now = typed();
-    return Notes.fromRules(now, parsed, Extract.extract(parsed, { callDate: now.callDate, sellers: now.sellers, words: words, fields: crmFields }, Dates));
+    var extraction = Extract.extract(parsed, { callDate: now.callDate, sellers: now.sellers, words: words, fields: crmFields }, Dates);
+    var notes = Notes.fromRules(now, parsed, extraction);
+    // Two additions made by fixed rules: who talked how much, and a draft
+    // of a follow-up email built from the lines the rules found.
+    notes.talk = Talk.measure(parsed.turns);
+    notes.followUp = FollowUp.fromRules(extraction, now.callDate);
+    return notes;
   }
 
   function shownNotes() {
@@ -308,6 +316,55 @@
     return box;
   }
 
+  // Who talked how much: one row for each speaker. Each cell carries its
+  // own label, which only shows on a narrow screen where the header row is hidden.
+  function talkNode(talk) {
+    var box = make("div", "notes-section");
+    box.appendChild(make("h3", "", talk.title));
+    box.appendChild(make("p", "help section-note", talk.note));
+    if (!talk.named || talk.rows.length === 0) return box;
+    box.appendChild(make("p", "help section-note", talk.timeNote));
+    var columns = ["Speaker", "Turns", "Words", "Share of words"].concat(talk.timed ? ["Share of time"] : [], ["Longest turn"]);
+    var table = make("table", "fields talk");
+    var head = make("thead");
+    var top = make("tr");
+    columns.forEach(function (text) {
+      var cell = make("th", "", text);
+      cell.scope = "col";
+      top.appendChild(cell);
+    });
+    head.appendChild(top);
+    table.appendChild(head);
+    var body = make("tbody");
+    talk.rows.forEach(function (row) {
+      var line = make("tr", "talk-row");
+      var name = make("th", "", row.speaker);
+      name.scope = "row";
+      line.appendChild(name);
+      var values = [String(row.turns), String(row.words), row.wordShare].concat(talk.timed ? [row.timeShare] : [], [
+        plural(row.longestWords, "word", "words") + ", at " + row.longestWhere,
+      ]);
+      values.forEach(function (text, index) {
+        var cell = make("td");
+        cell.appendChild(make("span", "cell-label", columns[index + 1] + ": "));
+        cell.appendChild(make("span", "", text));
+        line.appendChild(cell);
+      });
+      body.appendChild(line);
+    });
+    table.appendChild(body);
+    box.appendChild(table);
+    return box;
+  }
+
+  // The follow-up email draft, as plain text in a read-only box.
+  function renderFollowUp(draft) {
+    byId("followup-note").textContent = draft.note;
+    byId("followup-text").value = draft.text;
+    byId("followup-field").hidden = draft.empty;
+    byId("copy-followup").disabled = draft.empty;
+  }
+
   function renderNotes() {
     var hasAi = aiNotes !== null;
     byId("view-field").hidden = !hasAi;
@@ -322,9 +379,12 @@
     byId("results-body").hidden = notes.empty;
     var holder = byId("notes-sections");
     var apart = byId("notes-unverified");
+    var talk = byId("notes-talk");
     empty(holder);
     empty(apart);
+    empty(talk);
     apart.hidden = true;
+    renderFollowUp(notes.followUp);
     if (notes.empty) return;
     byId("notes-title").textContent = notes.title === "" ? "Call notes" : notes.title;
     byId("notes-note").textContent = notes.note;
@@ -350,6 +410,7 @@
     notes.sections.forEach(function (part) {
       holder.appendChild(sectionNode(part));
     });
+    if (!notes.talk.empty) talk.appendChild(talkNode(notes.talk));
   }
 
   // ---- Copy, download, print --------------------------------------------
@@ -364,9 +425,9 @@
     area.select();
   }
 
-  function copyText(text, doneMessage, boxLabel) {
+  function copyText(text, doneMessage, boxLabel, statusId) {
     function done() {
-      setStatus("copy-status", doneMessage);
+      setStatus(statusId, doneMessage);
     }
     function fallback() {
       var area = document.createElement("textarea");
@@ -523,6 +584,8 @@
       context: now,
       turns: turns,
       fields: crmFields.slice(),
+      // Counted now, from the whole transcript as it stands when the request is planned.
+      talk: Talk.measure(parsed.turns),
       jobs: [{}],
     };
   }
@@ -597,6 +660,10 @@
         }
         // Every quote is checked against the turns that were sent.
         aiNotes = Notes.fromAi(plan.context, reply.result, plan.turns, Verify, plan.fields);
+        // Both additions are made by fixed rules. The draft takes only lines
+        // of the turns that were sent, and none of the model's own words.
+        aiNotes.talk = plan.talk;
+        aiNotes.followUp = FollowUp.fromAi(aiNotes, plan.turns, plan.context, Verify, Extract, Dates);
         aiStale = false;
         view = "ai";
         var failed = aiNotes.checked.failed;
@@ -733,7 +800,14 @@
   });
 
   byId("copy-md").addEventListener("click", function () {
-    copyText(Report.buildMarkdown(shownNotes()), "Notes copied as Markdown.", "Copy this text");
+    copyText(Report.buildMarkdown(shownNotes()), "Notes copied as Markdown.", "Copy this text", "copy-status");
+  });
+
+  // The draft is copied and nothing else: the page has no way to send it.
+  byId("copy-followup").addEventListener("click", function () {
+    var draft = shownNotes().followUp;
+    if (draft.empty) return;
+    copyText(draft.text, "Email draft copied. Nothing was sent.", "Copy this email draft", "followup-status");
   });
 
   byId("download-md").addEventListener("click", function () {

@@ -23,6 +23,8 @@ Nothing leaves your browser.
 - The example is built into the page. Loading it makes no request.
 - "Download .md" and "Download CSV" build a file and hand it to your browser to save on your device, each under one fixed name. It happens only when you press the button, and it makes no request.
 - "Copy as Markdown" puts text on your clipboard when you press it, or shows it in a read-only box when the clipboard is not available. The page never reads your clipboard.
+- The talk time table is counted in the page from the turns, by fixed rules. It sends nothing and uses no model.
+- The follow-up email draft is built in the page from fixed wording and lines of the transcript. The page never sends email. There is no send button, no form and no mail link, and the policy sets `form-action 'none'`. The draft is shown in a read-only box, and "Copy the email draft" puts it on your clipboard the same way "Copy as Markdown" does. It is also part of the Markdown you copy or download, and it is not in the CSV.
 
 ## What the AI notes do with your data
 
@@ -41,11 +43,20 @@ Nothing leaves your browser.
 - Every next step, objection, number and field update must carry a quote. The page looks for each quote in the turns that were sent, ignoring only capitals, line breaks, extra spaces and the kind of quote mark or dash. A quote that is not there, or is under 8 characters, is flagged "Not found in the transcript" and shown apart from the checked items, on the page, in the Markdown and in print. It is left out of the CSV. A person whose name is not in the transcript is flagged the same way.
 - The check is done by the page, not by the model. The speaker and the timestamp shown beside a quote are those of the turn the quote was really found in.
 - A field update for a field that is not in your list is dropped.
+- A quote must start and end on whole words. "able to sign this quarter" is not found in "We're unable to sign this quarter", and a name is not found inside a longer word.
+
+### The email draft and the talk time table with AI notes
+
+- No model-written text ever goes into the draft. The draft builder is handed the checked notes, the turns that were sent and the rule files. It is never handed the reply.
+- It checks each next step's quote against the sent turns again, itself. For a quote that is found, it writes the sentence of the transcript that holds it, the speaker of that turn as the owner, and a due date worked out by the date rules from that sentence. It reads nothing else from the model's step: not its wording, its owner or its due date.
+- Nothing under "Not found in the transcript" can reach the draft, because the builder never reads that box and a quote that is not found is skipped.
+- The model's summary and its list of open questions are not used. The open questions in the draft are the ones the rules find in the turns that were sent.
+- The talk time table is counted from the transcript as it stood when you pressed Preview. A reply cannot change it.
 
 ### Your key
 
 - It is typed into a password field with `autocomplete="off"` and held in one JavaScript variable in the page's memory.
-- It is never written to storage, a cookie, the address, a download, the Markdown, the CSV, the console or any other part of the page.
+- It is never written to storage, a cookie, the address, a download, the Markdown, the CSV, the email draft, the console or any other part of the page.
 - It is passed to one function, the request builder in `ai.js`, which puts it in one header: `x-api-key` for Anthropic, `authorization` for OpenAI. It is never in a request body or an address. The preview is built by a function that is not given the key.
 - "Forget key" and "Clear everything" clear it. It is gone on reload.
 - Error messages are fixed text. A provider's own error text, which could repeat part of a key, is never shown.
@@ -58,10 +69,10 @@ The provider receives what the people on the call said in the turns you chose to
 ## How to check this yourself
 
 1. Open the page, then open your browser's developer tools and select the Network tab.
-2. Load the example, edit the transcript, edit the words, copy the notes and download both files. No requests appear.
+2. Load the example, edit the transcript, edit the words, copy the notes, copy the email draft and download both files. No requests appear.
 3. In the AI section, preview a request. Still no requests. Press Send, and the only request is to the one provider host you picked.
 4. In the Console tab, run `fetch("https://example.com")`. The browser refuses it and names the policy.
-5. Read the source. It is thirteen small files: `index.html`, `guard.js`, `transcript.js`, `dates.js`, `extract.js`, `sample.js`, `verify.js`, `notes.js`, `report.js`, `csv.js`, `ai.js`, `net.js`, `app.js`. Search them for `fetch`: in code, it is in `net.js` alone.
+5. Read the source. It is fifteen small files: `index.html`, `guard.js`, `transcript.js`, `dates.js`, `extract.js`, `sample.js`, `verify.js`, `notes.js`, `report.js`, `csv.js`, `talk.js`, `followup.js`, `ai.js`, `net.js`, `app.js`. Search them for `fetch`: in code, it is in `net.js` alone.
 
 You can also download the repo, turn off your internet connection, and open `index.html`. The rules-only notes work the same.
 
@@ -75,6 +86,10 @@ You can also download the repo, turn off your internet connection, and open `ind
 | More of the call being sent than you expect | Only ticked turns are sent. The exact body is shown first, and a change after the preview cancels it. Tests run the page and check that an unticked turn, and every turn in a range left out, is not in the body. |
 | Words in a transcript that try to instruct the model (prompt injection) | The turns are sent as JSON inside one marked block, with `<` and `>` escaped so the text cannot close the block, and the instruction tells the model to treat it as data and to ignore instructions inside it. This lowers the risk and does not remove it, so the reply is held to a fixed shape, every quote is checked by the page, and the notes are labelled as a draft to check. |
 | A model that makes up a next step, a quote or a person | The page checks every quote and every name against the turns that were sent. One that is not found is flagged and shown apart, never among the checked items, and never in the CSV. |
+| A model that passes off a piece of a longer word as a quote, such as "able to sign" from "unable to sign" | A quote, and a person's name, must start and end on whole words: the character on each side of the match must be the edge of the turn or something other than a letter or a digit, in any script. |
+| A model that slips its own words, or a made-up step, into the follow-up email draft | The draft is built by fixed rules and is never handed the reply. It checks each quote itself and writes the line of the transcript, the speaker of that turn and a date from the date rules. It never reads the model's wording, owner, due date, summary or questions, and never reads the "Not found" box. Tests send replies whose every field is marked and check that none of it is in the draft. |
+| Text in a transcript that tries to add a line, a recipient or a header to the email draft | Every line of the draft is one line of plain text: line breaks, control characters and direction marks become spaces, and each line is cut at a fixed length. The page has no recipient field and never sends anything, so there is no header to add to. |
+| The page sending an email, or opening a mail program with the call's words in an address | The page has no send button, no form and no mail link. No script builds an address from text. The draft leaves the page only when you press copy, or inside the Markdown you copy or download. Tests pin this. |
 | A model that names the wrong speaker or time for a quote | The page shows the speaker and timestamp of the turn the quote was found in. |
 | A model reply that holds script, markup or a link | The reply must be JSON in the fixed shape, or it is not used. Text is cut at a fixed length, stripped of control characters, placed on the page as plain text and escaped in the Markdown. |
 | A formula in a transcript or a reply that runs when the CSV is opened | Every cell goes through one function. Line breaks become spaces and the ends are trimmed, and a cell that then starts with `=`, `+`, `-` or `@` gets a leading apostrophe. Quote marks are doubled. |
@@ -92,7 +107,7 @@ You can also download the repo, turn off your internet connection, and open `ind
 | A compromised dependency | There are none. |
 | Tracking or data left behind | No cookies, no storage, no analytics, and nothing written to the address. |
 
-Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `test/notes.test.js`, `test/csv.test.js`, `test/ai.test.js` and `test/net.test.js` check these on every change, so a later edit cannot quietly remove one. No test calls a real provider or uses a real key: the sender is tested with a stand-in for the browser's request function.
+Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `test/notes.test.js`, `test/csv.test.js`, `test/followup.test.js`, `test/talk.test.js`, `test/ai.test.js` and `test/net.test.js` check these on every change, so a later edit cannot quietly remove one. No test calls a real provider or uses a real key: the sender is tested with a stand-in for the browser's request function.
 
 ## Limits you should know
 
@@ -106,6 +121,7 @@ Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `t
 - The request formats for the two providers are tested against stand-in replies, not against the live services.
 - The frame protection relies on script, because GitHub Pages cannot send the response header that does this job natively. It fails closed: if scripts are disabled, the page stays hidden.
 - The leading apostrophe in the CSV is a common guard, and spreadsheet programs differ. If you do not trust what was said on a call, open its CSV in a text editor first.
+- The email draft is a draft. In the rules-only notes a next step is any line that holds a commitment word, and the owner is whoever said it, so the draft can list a line that is not a real commitment. The quote check proves a line was said, not that it is a next step. Read the draft before you send it from your own mail program.
 - A downloaded file is an ordinary file on your device. It holds quotes from the call. Whoever you send it to can read them.
 - Text on your clipboard can be read by whatever you paste it into.
 

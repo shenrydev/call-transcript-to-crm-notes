@@ -141,6 +141,24 @@
           <p id="notes-cut" class="help warn" hidden></p>
           <div id="notes-unverified" class="unverified" hidden></div>
           <div id="notes-sections"></div>
+          <div id="notes-talk"></div>
+          <div id="followup" class="notes-section no-print">
+            <h3 id="followup-title">Follow-up email draft</h3>
+            <p id="followup-note" class="help section-note"></p>
+            <div class="field" id="followup-field">
+              <label for="followup-text">The draft, as plain text to copy</label>
+              <textarea id="followup-text" rows="14" readonly spellcheck="false" aria-describedby="followup-help"></textarea>
+            </div>
+            <div class="actions">
+              <button type="button" id="copy-followup" class="button">Copy the email draft</button>
+              <span id="followup-status" class="help" role="status"></span>
+            </div>
+            <p class="help" id="followup-help">
+              This page never sends email. It has no send button and no mail link: the draft is
+              text to copy and nothing more. Every line in it is fixed wording or a line from the
+              transcript. A model never writes any of it.
+            </p>
+          </div>
           <div class="actions no-print">
             <button type="button" id="copy-md" class="button">Copy as Markdown</button>
             <button type="button" id="download-md" class="button">Download .md</button>
@@ -155,7 +173,8 @@
           <p class="help no-print">
             The CSV holds the suggested field updates and the next steps. It leaves out anything
             under "Not found in the transcript". A cell that starts like a formula gets a leading
-            apostrophe, so a spreadsheet shows it as text.
+            apostrophe, so a spreadsheet shows it as text. The talk time table is added below
+            them, after an empty row. The email draft is not in the CSV.
           </p>
           <p class="help no-print">
             There is no link to share these notes. A transcript holds other people's words, so it is
@@ -368,6 +387,8 @@
     <script src="notes.js"></script>
     <script src="report.js"></script>
     <script src="csv.js"></script>
+    <script src="talk.js"></script>
+    <script src="followup.js"></script>
     <script src="ai.js"></script>
     <script src="net.js"></script>
     <script src="app.js"></script>

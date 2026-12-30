@@ -1,5 +1,6 @@
-// Builds the Markdown text of the notes, for the copy button and the
-// download. Pure data in, pure text out: no DOM and no network.
+// Builds the Markdown text of the notes, with the talk time table and the
+// follow-up email draft when the notes carry them, for the copy button and
+// the download. Pure data in, pure text out: no DOM and no network.
 // Every value that came from the transcript or a model is escaped before
 // it goes into Markdown, so it cannot add Markdown or HTML, start a
 // heading or become a link. This file is never given an API key.
@@ -54,6 +55,53 @@
     } else lines.push("- " + quote + from);
     if (item.detail) lines.push("  - " + esc(item.detail, 400));
     if (item.reason) lines.push("  - " + esc(item.reason, 200));
+    return lines;
+  }
+
+  // A count or a share, such as "104" or "36.4%". Anything else is escaped like any other value.
+  function figure(value) {
+    var text = String(value === undefined || value === null ? "" : value);
+    return /^\d{1,9}(?:\.\d)?%?$/.test(text) ? text : esc(text, 12);
+  }
+
+  // The talk time table. `talk` comes from talk.js. Notes made without it
+  // have none, and then nothing is written.
+  function talkLines(talk) {
+    if (!talk || talk.empty) return [];
+    var lines = ["## " + esc(talk.title, 80), "", "_" + esc(talk.note, 700) + "_", ""];
+    if (!talk.named || !Array.isArray(talk.rows) || talk.rows.length === 0) return lines;
+    lines.push("_" + esc(talk.timeNote, 700) + "_", "");
+    lines.push("| Speaker | Turns | Words | Share of words |" + (talk.timed ? " Share of time |" : "") + " Longest turn |", "|---|---|---|---|" + (talk.timed ? "---|" : "") + "---|");
+    talk.rows.forEach(function (row) {
+      lines.push(
+        "| " + esc(row.speaker, 80) + " | " + figure(row.turns) + " | " + figure(row.words) + " | " + figure(row.wordShare) + " |" +
+          (talk.timed ? " " + figure(row.timeShare) + " |" : "") + " " + figure(row.longestWords) + (row.longestWords === 1 ? " word" : " words") + ", at " + esc(row.longestWhere, 40) + " |"
+      );
+    });
+    lines.push("");
+    return lines;
+  }
+
+  // The follow-up email draft. `draft` comes from followup.js. Every line
+  // of it is escaped like any other value.
+  function draftLines(draft) {
+    if (!draft) return [];
+    var lines = ["## " + esc(draft.title, 80), "", "_" + esc(draft.note, 1200) + "_", ""];
+    if (draft.empty) return lines;
+    lines.push("**Subject:** " + esc(draft.subject, 120), "", esc(draft.greeting, 80), "", esc(draft.intro, 300), "", "**" + esc(draft.stepsTitle, 60) + "**", "");
+    if (draft.steps.length === 0) lines.push(esc(draft.noSteps, 120));
+    draft.steps.forEach(function (line, index) {
+      lines.push(index + 1 + ". " + esc(line, 600));
+    });
+    lines.push("");
+    if (draft.questions.length > 0) {
+      lines.push("**" + esc(draft.questionsTitle, 60) + "**", "");
+      draft.questions.forEach(function (line, index) {
+        lines.push(index + 1 + ". " + esc(line, 600));
+      });
+      lines.push("");
+    }
+    lines.push(esc(draft.closing, 200), "", esc(draft.signOff, 60) + "  ", esc(draft.name, 60), "");
     return lines;
   }
 
@@ -119,6 +167,12 @@
           ""
         );
       });
+    });
+    talkLines(notes.talk).forEach(function (line) {
+      lines.push(line);
+    });
+    draftLines(notes.followUp).forEach(function (line) {
+      lines.push(line);
     });
     lines.push("---", "", FOOTER, "");
     return lines.join("\n");

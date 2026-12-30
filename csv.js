@@ -1,4 +1,5 @@
-// Writes the CSV of the suggested field updates and the next steps.
+// Writes the CSV of the suggested field updates and the next steps, with
+// the talk time table below them when the notes carry one.
 // Pure data in, pure text out: no DOM and no network. This file is never
 // given an API key.
 (function (root) {
@@ -6,6 +7,8 @@
 
   var FILE_NAME = "call-transcript-to-crm-notes.csv";
   var HEADER = ["Type", "Field or step", "Suggested value", "Owner", "Due", "Supporting quote", "Speaker", "Timestamp", "Basis"];
+
+  var TALK_HEADER = ["Talk time by speaker", "Turns", "Words", "Share of words", "Share of time", "Longest turn in words", "Longest turn at", "Basis"];
 
   // One line of text, cut to a sane length.
   function flat(value) {
@@ -59,6 +62,16 @@
           out.push(["Next step", item.text !== "" ? item.text : item.quote, "", item.owner, item.due, item.quote, item.speaker, item.time, basis]);
         });
     });
+    // The talk time table goes below the rest, after an empty row, under
+    // its own header. Notes made without it have none.
+    var talk = notes.talk;
+    if (talk && !talk.empty && talk.named && Array.isArray(talk.rows) && talk.rows.length > 0) {
+      out.push([]);
+      out.push(TALK_HEADER);
+      talk.rows.forEach(function (row) {
+        out.push([row.speaker, row.turns, row.words, row.wordShare, talk.timed ? row.timeShare : "", row.longestWords, row.longestWhere, "Counted from the transcript"]);
+      });
+    }
     return out;
   }
 
@@ -66,7 +79,7 @@
     return serialize(rows(notes)) + "\r\n";
   }
 
-  var api = { FILE_NAME: FILE_NAME, HEADER: HEADER, safeCell: safeCell, serialize: serialize, rows: rows, build: build };
+  var api = { FILE_NAME: FILE_NAME, HEADER: HEADER, TALK_HEADER: TALK_HEADER, safeCell: safeCell, serialize: serialize, rows: rows, build: build };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.CallNotesCsv = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

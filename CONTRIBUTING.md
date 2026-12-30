@@ -15,6 +15,7 @@ Thanks for wanting to help. Small, focused changes are the easiest to review.
 - The text sent to a model, the request bodies and the check on every reply are in `ai.js`. It makes no request itself.
 - `net.js` is the only file allowed to make a request, and only to the two fixed provider addresses. A test fails if any other file does.
 - The Markdown output is in `report.js`, and the CSV is in `csv.js`.
+- The talk time count is in `talk.js`, and the follow-up email draft is in `followup.js`. Neither has DOM or network code, and neither is given a model's reply.
 - The example call is in `sample.js`. It is made up.
 
 ## Rules for a change
@@ -26,6 +27,9 @@ Thanks for wanting to help. Small, focused changes are the easiest to review.
 - No new address may be added to the content security policy or to `net.js` without an issue that agrees it first.
 - An API key is never stored, logged, shown, put in a link or put in a download. Tests in `test/security.test.js` pin this. Do not loosen them.
 - A transcript is never put in a link or in storage. There is no share link, on purpose.
+- The page never sends email, and no mail link is ever built. The follow-up draft is text to copy.
+- No text a model wrote goes into the follow-up draft. Every line of it is fixed wording or a line of the transcript.
+- The talk time table states counts. It never says what share is good.
 - Every cell of the CSV goes through the one function that neutralizes a formula.
 - The page never reads the clock. A date is worked out from the call date alone, so a test gives the same answer on any day.
 - The page must keep working from a plain file with no build step.
