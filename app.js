@@ -1,0 +1,785 @@
+// Connects the page to the rules. Reads the pasted transcript, builds the
+// rules-only notes as you type and writes them to the page as plain text.
+// Nothing here stores anything, and nothing here makes a request: the one
+// place that can is net.js, and only after Send is pressed in the AI section.
+// This page never reads its own address, so nothing can be loaded from a link.
+(function () {
+  "use strict";
+
+  var Transcript = window.CallNotesTranscript;
+  var Dates = window.CallNotesDates;
+  var Extract = window.CallNotesExtract;
+  var Sample = window.CallNotesSample;
+  var Verify = window.CallNotesVerify;
+  var Notes = window.CallNotesNotes;
+  var Report = window.CallNotesReport;
+  var Csv = window.CallNotesCsv;
+  var Ai = window.CallNotesAi;
+  var Net = window.CallNotesNet;
+
+  var MD_NAME = Report.FILE_NAME;
+  var CSV_NAME = Csv.FILE_NAME;
+  var TITLE_CHARS = 80;
+
+  // Everything the page knows. All of it is gone on reload.
+  // `parsed` is the transcript box read into turns.
+  var parsed = Transcript.parse("");
+  // The names of the speakers ticked as on the seller's side.
+  var sellers = [];
+  var words = Extract.defaultWords();
+  var crmFields = Extract.defaultFields();
+  // The numbers of the turns left out of an AI request.
+  var excluded = [];
+  var turnsShown = false;
+
+  // The AI mode. `aiNotes` is the last set of notes a model wrote, already checked.
+  var aiNotes = null;
+  var aiStale = false;
+  var view = "rules";
+  var previewPlan = null;
+  var active = null;
+  var runToken = 0;
+
+  // The API key. It lives in this one variable and in its own input, and
+  // nowhere else. It is handed to Ai.buildRequest and to nothing else.
+  var apiKey = "";
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function make(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function empty(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function plural(count, one, many) {
+    return count + " " + (count === 1 ? one : many);
+  }
+
+  function withCommas(count) {
+    return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+
+  function setStatus(id, text) {
+    var status = byId(id);
+    status.textContent = text;
+    setTimeout(function () {
+      if (status.textContent === text) status.textContent = "";
+    }, 5000);
+  }
+
+  function showError(id, text) {
+    var node = byId(id);
+    node.textContent = text;
+    node.hidden = false;
+  }
+
+  function hideError(id) {
+    var node = byId(id);
+    node.textContent = "";
+    node.hidden = true;
+  }
+
+  // Fills a select with [value, words] pairs and picks one.
+  function fillSelect(select, options, current) {
+    empty(select);
+    options.forEach(function (pair) {
+      var option = make("option", "", pair[1]);
+      option.value = pair[0];
+      if (pair[0] === current) option.selected = true;
+      select.appendChild(option);
+    });
+    select.value = current;
+  }
+
+  // A tick box with its label, in the same shape the page uses everywhere.
+  function tickBox(id, text, checked, onChange) {
+    var label = make("label", "check");
+    label.setAttribute("for", id);
+    var box = make("input");
+    box.type = "checkbox";
+    box.id = id;
+    box.checked = checked;
+    box.addEventListener("change", function () {
+      onChange(box.checked);
+    });
+    label.appendChild(box);
+    label.appendChild(make("span", "", text));
+    return label;
+  }
+
+  // ---- What was typed ---------------------------------------------------
+
+  function sameName(a, b) {
+    return String(a).toLowerCase() === String(b).toLowerCase();
+  }
+
+  function isSeller(name) {
+    return sellers.some(function (seller) {
+      return sameName(seller, name);
+    });
+  }
+
+  // The call name, the call date and the seller's side, cleaned the same way for every use.
+  function typed() {
+    var date = byId("call-date").value;
+    return {
+      title: Transcript.tidy(byId("call-title").value).slice(0, TITLE_CHARS),
+      callDate: Dates.parseIso(date) === null ? "" : date,
+      sellers: parsed.speakers
+        .map(function (speaker) {
+          return speaker.name;
+        })
+        .filter(isSeller),
+    };
+  }
+
+  // ---- The transcript box -----------------------------------------------
+
+  function countText(length) {
+    var cap = Transcript.LIMITS.chars;
+    if (length > cap) return withCommas(length) + " characters. Only the first " + withCommas(cap) + " are read.";
+    return withCommas(length) + " of " + withCommas(cap) + " characters.";
+  }
+
+  function renderRead() {
+    var length = byId("transcript").value.length;
+    var count = byId("transcript-count");
+    count.textContent = countText(length);
+    count.className = length > Transcript.LIMITS.chars ? "help warn" : "help";
+    byId("transcript-read").textContent =
+      parsed.turns.length === 0
+        ? ""
+        : "Read as " +
+          parsed.formatLabel +
+          ": " +
+          plural(parsed.turns.length, "turn", "turns") +
+          ", " +
+          (parsed.speakers.length === 0 ? "no speaker names" : plural(parsed.speakers.length, "speaker", "speakers")) +
+          "." +
+          (parsed.tooManyTurns ? " Only the first " + withCommas(Transcript.LIMITS.turns) + " turns are read." : "");
+  }
+
+  function renderSellers() {
+    var holder = byId("sellers");
+    empty(holder);
+    var shown = parsed.speakers.slice(0, Transcript.LIMITS.speakers);
+    shown.forEach(function (speaker, index) {
+      holder.appendChild(
+        tickBox("seller-" + (index + 1), speaker.name + " (" + plural(speaker.turns, "turn", "turns") + ")", isSeller(speaker.name), function (on) {
+          sellers = sellers.filter(function (name) {
+            return !sameName(name, speaker.name);
+          });
+          if (on) sellers.push(speaker.name);
+          settingsChanged();
+        })
+      );
+    });
+    if (shown.length === 0) holder.appendChild(make("p", "help", "No speaker names were found yet. Paste a transcript with a name at the start of each line."));
+  }
+
+  function transcriptChanged() {
+    parsed = Transcript.parse(byId("transcript").value);
+    // The turn numbers have moved, so what was left out no longer applies.
+    excluded = [];
+    hideTurns();
+    renderRead();
+    renderSellers();
+    settingsChanged();
+  }
+
+  function settingsChanged() {
+    if (aiNotes !== null) aiStale = true;
+    invalidatePreview();
+    updatePlanNote();
+    renderNotes();
+  }
+
+  // ---- The notes --------------------------------------------------------
+
+  function rulesNotes() {
+    var now = typed();
+    return Notes.fromRules(now, parsed, Extract.extract(parsed, { callDate: now.callDate, sellers: now.sellers, words: words, fields: crmFields }, Dates));
+  }
+
+  function shownNotes() {
+    return view === "ai" && aiNotes !== null ? aiNotes : rulesNotes();
+  }
+
+  function itemNode(item) {
+    var node = make("li", "item");
+    if (item.label || item.text) {
+      var head = make("p", "item-head");
+      if (item.label) head.appendChild(make("span", "tag", item.label));
+      if (item.text) head.appendChild(make("span", "item-text", item.text));
+      node.appendChild(head);
+    }
+    if (item.quote) {
+      var quote = make("p", "quote");
+      quote.appendChild(make("span", "quote-text", '"' + item.quote + '"'));
+      if (item.where) quote.appendChild(make("span", "quote-source", item.where));
+      node.appendChild(quote);
+    }
+    if (item.detail) node.appendChild(make("p", "detail", item.detail));
+    if (item.reason) node.appendChild(make("p", "flag", item.reason));
+    return node;
+  }
+
+  function listNode(items) {
+    var list = make("ul", "items");
+    items.forEach(function (item) {
+      list.appendChild(itemNode(item));
+    });
+    return list;
+  }
+
+  // The field updates as a simple table: field, suggested value, supporting quote.
+  function tableNode(rows) {
+    var table = make("table", "fields");
+    var head = make("thead");
+    var top = make("tr");
+    ["Field", "Suggested value", "Supporting quote"].forEach(function (text) {
+      var cell = make("th", "", text);
+      cell.scope = "col";
+      top.appendChild(cell);
+    });
+    head.appendChild(top);
+    table.appendChild(head);
+    var body = make("tbody");
+    rows.forEach(function (row) {
+      var line = make("tr", "field-row");
+      var name = make("th", "", row.field);
+      name.scope = "row";
+      line.appendChild(name);
+      if (row.needs) {
+        line.appendChild(make("td", "none", row.note));
+        line.appendChild(make("td", "none", ""));
+      } else {
+        line.appendChild(make("td", "", row.value));
+        var cell = make("td");
+        cell.appendChild(make("span", "quote-text", '"' + row.quote + '"'));
+        cell.appendChild(make("span", "quote-source", row.where));
+        line.appendChild(cell);
+      }
+      body.appendChild(line);
+    });
+    table.appendChild(body);
+    return table;
+  }
+
+  function sectionNode(part) {
+    var box = make("div", "notes-section");
+    box.id = "section-" + part.id;
+    box.appendChild(make("h3", "", part.title));
+    if (part.needs) {
+      box.appendChild(make("p", "needs", part.note));
+      return box;
+    }
+    if (part.note !== "") box.appendChild(make("p", "help section-note", part.note));
+    if (part.table !== null) {
+      box.appendChild(tableNode(part.table));
+      return box;
+    }
+    if (part.items.length === 0 && part.facts.length === 0) box.appendChild(make("p", "body none", "Nothing found."));
+    if (part.items.length > 0) box.appendChild(listNode(part.items));
+    part.facts.forEach(function (fact) {
+      var line = make("p", "facts");
+      line.appendChild(make("strong", "", fact.label + ": "));
+      line.appendChild(
+        make(
+          "span",
+          "",
+          fact.values
+            .map(function (value) {
+              return value.text + " (" + value.source + ")";
+            })
+            .join("; ")
+        )
+      );
+      box.appendChild(line);
+    });
+    return box;
+  }
+
+  function renderNotes() {
+    var hasAi = aiNotes !== null;
+    byId("view-field").hidden = !hasAi;
+    if (hasAi) {
+      byId("notes-view").value = view;
+      byId("view-note").textContent = aiStale
+        ? "You have edited the page since these AI notes were made. They were written from, and checked against, the transcript as it was when you pressed Send."
+        : "The AI notes were written from, and checked against, the turns you sent.";
+    }
+    var notes = shownNotes();
+    byId("results-empty").hidden = !notes.empty;
+    byId("results-body").hidden = notes.empty;
+    var holder = byId("notes-sections");
+    var apart = byId("notes-unverified");
+    empty(holder);
+    empty(apart);
+    apart.hidden = true;
+    if (notes.empty) return;
+    byId("notes-title").textContent = notes.title === "" ? "Call notes" : notes.title;
+    byId("notes-note").textContent = notes.note;
+    byId("notes-meta").textContent =
+      notes.meta +
+      " Call date: " +
+      (notes.callDate === "" ? "not set" : notes.callDate) +
+      ". Seller's side: " +
+      (notes.sellers.length === 0 ? "not marked" : notes.sellers.join(", ")) +
+      ".";
+    var cut = [];
+    if (notes.mode === "rules" && parsed.cut) cut.push("The transcript is over " + withCommas(Transcript.LIMITS.chars) + " characters. Only the first " + withCommas(Transcript.LIMITS.chars) + " were read.");
+    if (notes.mode === "rules" && parsed.tooManyTurns) cut.push("The transcript has more than " + withCommas(Transcript.LIMITS.turns) + " turns. Only the first " + withCommas(Transcript.LIMITS.turns) + " were read.");
+    byId("notes-cut").hidden = cut.length === 0;
+    byId("notes-cut").textContent = cut.join(" ");
+
+    if (notes.unverified && notes.unverified.items.length > 0) {
+      apart.appendChild(make("h3", "", notes.unverified.title));
+      apart.appendChild(make("p", "help", notes.unverified.note));
+      apart.appendChild(listNode(notes.unverified.items));
+      apart.hidden = false;
+    }
+    notes.sections.forEach(function (part) {
+      holder.appendChild(sectionNode(part));
+    });
+  }
+
+  // ---- Copy, download, print --------------------------------------------
+
+  // Shows text in a read-only box to copy by hand, for when the clipboard is not available.
+  function showCopyBox(text, label) {
+    byId("copy-box-label").textContent = label;
+    var area = byId("copy-text");
+    area.value = text;
+    byId("copy-box").hidden = false;
+    area.focus();
+    area.select();
+  }
+
+  function copyText(text, doneMessage, boxLabel) {
+    function done() {
+      setStatus("copy-status", doneMessage);
+    }
+    function fallback() {
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.className = "offscreen";
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch (error) {}
+      document.body.removeChild(area);
+      if (ok) done();
+      else showCopyBox(text, boxLabel);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else fallback();
+  }
+
+  // The download is built in the browser and saved straight to the device,
+  // always under one of the two fixed names above.
+  function saveFile(text, type, fileName, doneMessage, statusId) {
+    try {
+      var blob = new Blob([text], { type: type });
+      var url = URL.createObjectURL(blob);
+      var link = make("a", "offscreen");
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(function () {
+        URL.revokeObjectURL(url);
+      }, 1000);
+      setStatus(statusId, doneMessage);
+    } catch (error) {
+      setStatus(statusId, "The download did not work in this browser.");
+    }
+  }
+
+  // ---- The word lists and the field list ----------------------------------
+
+  function showWords() {
+    byId("commitment-words").value = Extract.wordsText(words.commitment);
+    byId("objection-words").value = Extract.wordsText(words.objection);
+    byId("look-for").value = Extract.wordsText(words.lookFor);
+    hideError("words-error");
+  }
+
+  function showFields() {
+    byId("crm-fields").value = crmFields.join("\n");
+    hideError("fields-error");
+  }
+
+  function readWords() {
+    var commitment = Extract.parseWords(byId("commitment-words").value, false);
+    var objection = Extract.parseWords(byId("objection-words").value, false);
+    var lookFor = Extract.parseWords(byId("look-for").value, true);
+    var bad = !commitment.ok ? commitment : !objection.ok ? objection : !lookFor.ok ? lookFor : null;
+    if (bad !== null) {
+      showError("words-error", bad.message + " The notes still use the last lists that worked.");
+      return;
+    }
+    hideError("words-error");
+    words = { commitment: commitment.words, objection: objection.words, lookFor: lookFor.words };
+    renderNotes();
+  }
+
+  function readFields() {
+    var read = Extract.parseFields(byId("crm-fields").value);
+    if (!read.ok) {
+      showError("fields-error", read.message + " The notes still use the last list that worked.");
+      return;
+    }
+    hideError("fields-error");
+    crmFields = read.fields;
+    settingsChanged();
+  }
+
+  // ---- AI mode ----------------------------------------------------------
+
+  function hideTurns() {
+    turnsShown = false;
+    byId("turn-list").hidden = true;
+    empty(byId("turn-list"));
+    byId("show-turns").textContent = "Show the turns to choose from";
+  }
+
+  // One tick box for each turn. Built only when asked for, since a long call has many.
+  function renderTurns() {
+    var holder = byId("turn-list");
+    empty(holder);
+    parsed.turns.forEach(function (turn) {
+      var text = turn.text.length > 90 ? turn.text.slice(0, 90) + "..." : turn.text;
+      holder.appendChild(
+        tickBox("turn-" + turn.n, turn.n + ". " + Transcript.where(turn) + ": " + text, excluded.indexOf(turn.n) === -1, function (on) {
+          excluded = excluded.filter(function (n) {
+            return n !== turn.n;
+          });
+          if (!on) excluded.push(turn.n);
+          invalidatePreview();
+          updatePlanNote();
+        })
+      );
+    });
+    holder.hidden = false;
+    turnsShown = true;
+    byId("show-turns").textContent = "Hide the turns";
+  }
+
+  // Leaves out every turn from one number to another, both included.
+  function leaveOutRange() {
+    hideError("ai-error");
+    var from = Number(byId("range-from").value);
+    var to = Number(byId("range-to").value);
+    var last = parsed.turns.length;
+    if (!(Math.floor(from) === from && Math.floor(to) === to && from >= 1 && to >= from && to <= last)) {
+      showError("ai-error", last === 0 ? "There are no turns yet." : "Give two whole turn numbers from 1 to " + last + ", the first no larger than the second.");
+      return;
+    }
+    for (var n = from; n <= to; n++) if (excluded.indexOf(n) === -1) excluded.push(n);
+    if (turnsShown) renderTurns();
+    invalidatePreview();
+    updatePlanNote();
+  }
+
+  function updatePlanNote() {
+    var turns = Ai.turnFields(parsed.turns, excluded);
+    var chars = turns.reduce(function (sum, item) {
+      return sum + item.text.length;
+    }, 0);
+    byId("ai-plan").textContent =
+      turns.length === 0
+        ? "No turn is ticked, so nothing would be sent."
+        : turns.length + " of " + plural(parsed.turns.length, "turn", "turns") + " ticked, " + withCommas(chars) + " characters. Nothing is sent until you preview and press Send.";
+  }
+
+  // Everything one run would send, worked out before anything is sent.
+  function buildPlan() {
+    var provider = byId("provider").value;
+    if (!Object.prototype.hasOwnProperty.call(Ai.PROVIDERS, provider)) return { ok: false, message: "Pick a provider." };
+    var model = Ai.cleanModel(byId("model").value);
+    if (model === null) return { ok: false, message: "That model id does not look right. Use letters, digits, dots and dashes." };
+    var turns = Ai.turnFields(parsed.turns, excluded);
+    if (turns.length === 0) return { ok: false, message: "Leave at least one turn ticked." };
+    var now = typed();
+    return {
+      ok: true,
+      provider: provider,
+      model: model,
+      input: { callDate: now.callDate, sellers: now.sellers, crmFields: crmFields.slice() },
+      context: now,
+      turns: turns,
+      fields: crmFields.slice(),
+      jobs: [{}],
+    };
+  }
+
+  function invalidatePreview() {
+    if (active) return;
+    previewPlan = null;
+    byId("ai-preview-box").hidden = true;
+    byId("ai-preview-body").value = "";
+  }
+
+  function showPreview() {
+    hideError("ai-error");
+    var plan = buildPlan();
+    if (!plan.ok) {
+      invalidatePreview();
+      showError("ai-error", plan.message);
+      return;
+    }
+    previewPlan = plan;
+    var host = Net.ENDPOINTS[plan.provider].split("/")[2];
+    byId("ai-preview-count").textContent = "This will send 1 request to " + host + ". Nothing has been sent yet.";
+    byId("ai-preview-what").textContent =
+      "It holds " +
+      plan.turns.length +
+      " of " +
+      plural(parsed.turns.length, "turn", "turns") +
+      " with their speaker names and timestamps, the call date, the names you marked as on the seller's side and your CRM field names. Your key travels only in a request header to " +
+      Ai.PROVIDERS[plan.provider].label +
+      " and is not shown anywhere on this page.";
+    byId("ai-preview-body").value = Ai.buildBody(plan.provider, plan.model, plan.input, plan.turns);
+    byId("ai-preview-box").hidden = false;
+  }
+
+  function setRunning(running) {
+    byId("ai-send").disabled = running;
+    byId("ai-preview").disabled = running;
+    byId("ai-stop").disabled = !running;
+  }
+
+  function sendPlan() {
+    if (active || previewPlan === null) return;
+    var plan = previewPlan;
+    hideError("ai-error");
+    // Checks the key and the request before anything is sent.
+    var check = Ai.buildRequest(plan.provider, plan.model, apiKey, plan.input, plan.turns);
+    if (!check.ok) {
+      showError("ai-error", check.message);
+      return;
+    }
+    var token = ++runToken;
+    var message = "";
+    var problem = "";
+    setRunning(true);
+    byId("ai-progress").textContent = "Sending 1 request. Waiting for the reply.";
+    active = Net.run({
+      provider: plan.provider,
+      jobs: plan.jobs,
+      build: function () {
+        return Ai.buildRequest(plan.provider, plan.model, apiKey, plan.input, plan.turns);
+      },
+      onResult: function (job, outcome) {
+        if (token !== runToken) return;
+        if (outcome.kind !== "reply") {
+          message = Ai.outcomeMessage(outcome.kind);
+          return;
+        }
+        var reply = Ai.readReply(plan.provider, outcome.status, outcome.text);
+        if (!reply.ok) {
+          problem = reply.message;
+          return;
+        }
+        // Every quote is checked against the turns that were sent.
+        aiNotes = Notes.fromAi(plan.context, reply.result, plan.turns, Verify, plan.fields);
+        aiStale = false;
+        view = "ai";
+        var failed = aiNotes.checked.failed;
+        message =
+          "Finished. The AI notes are shown under \"The notes\". " +
+          plural(aiNotes.checked.passed, "item was", "items were") +
+          " found in the transcript" +
+          (failed > 0 ? ", and " + failed + " " + (failed === 1 ? "was" : "were") + " not found and " + (failed === 1 ? "is" : "are") + " shown apart." : ".");
+      },
+    });
+    active.done.then(function () {
+      if (token !== runToken) return;
+      active = null;
+      setRunning(false);
+      invalidatePreview();
+      byId("ai-progress").textContent = problem !== "" ? "No AI notes were made." : message;
+      if (problem !== "") showError("ai-error", problem);
+      renderNotes();
+    });
+  }
+
+  function resetAi() {
+    runToken++;
+    if (active) active.stop();
+    active = null;
+    aiNotes = null;
+    aiStale = false;
+    view = "rules";
+    excluded = [];
+    hideTurns();
+    invalidatePreview();
+    byId("range-from").value = "";
+    byId("range-to").value = "";
+    byId("ai-progress").textContent = "";
+    hideError("ai-error");
+    setRunning(false);
+  }
+
+  function renderProviders() {
+    var names = Object.keys(Ai.PROVIDERS);
+    fillSelect(
+      byId("provider"),
+      names.map(function (name) {
+        return [name, Ai.PROVIDERS[name].label];
+      }),
+      names[0]
+    );
+    setProvider();
+  }
+
+  function setProvider() {
+    var provider = Ai.PROVIDERS[byId("provider").value];
+    byId("model").value = provider.defaultModel;
+    var list = byId("model-list");
+    empty(list);
+    provider.models.forEach(function (name) {
+      var option = make("option");
+      option.value = name;
+      list.appendChild(option);
+    });
+    byId("key-help").textContent = "Sent only to " + provider.label + ", in a request header. Never stored. " + provider.keyHint + ".";
+  }
+
+  function forgetKey() {
+    apiKey = "";
+    byId("api-key").value = "";
+    byId("key-status").textContent = "No key held.";
+  }
+
+  // ---- Wiring -----------------------------------------------------------
+
+  function clearAll() {
+    resetAi();
+    forgetKey();
+    sellers = [];
+    words = Extract.defaultWords();
+    crmFields = Extract.defaultFields();
+    byId("call-title").value = "";
+    byId("call-date").value = "";
+    byId("transcript").value = "";
+    byId("copy-box").hidden = true;
+    byId("copy-text").value = "";
+    showWords();
+    showFields();
+    transcriptChanged();
+  }
+
+  function loadExample() {
+    resetAi();
+    sellers = Sample.SELLERS.slice();
+    words = Extract.defaultWords();
+    words.lookFor = Sample.LOOK_FOR.slice();
+    crmFields = Extract.defaultFields();
+    byId("call-title").value = Sample.TITLE;
+    byId("call-date").value = Sample.CALL_DATE;
+    byId("transcript").value = Sample.TRANSCRIPT;
+    showWords();
+    showFields();
+    transcriptChanged();
+    setStatus("load-status", "Example loaded. The call, the people, the companies and every number in it are made up.");
+  }
+
+  renderProviders();
+  showWords();
+  showFields();
+  transcriptChanged();
+
+  byId("load-example").addEventListener("click", loadExample);
+  byId("clear").addEventListener("click", function () {
+    clearAll();
+    setStatus("load-status", "Everything cleared, the key included.");
+  });
+
+  byId("transcript").addEventListener("input", transcriptChanged);
+  byId("call-title").addEventListener("input", settingsChanged);
+  byId("call-date").addEventListener("input", settingsChanged);
+
+  byId("commitment-words").addEventListener("input", readWords);
+  byId("objection-words").addEventListener("input", readWords);
+  byId("look-for").addEventListener("input", readWords);
+  byId("crm-fields").addEventListener("input", readFields);
+
+  byId("reset-words").addEventListener("click", function () {
+    words = Extract.defaultWords();
+    crmFields = Extract.defaultFields();
+    showWords();
+    showFields();
+    settingsChanged();
+  });
+
+  byId("notes-view").addEventListener("change", function () {
+    view = byId("notes-view").value === "ai" ? "ai" : "rules";
+    renderNotes();
+  });
+
+  byId("copy-md").addEventListener("click", function () {
+    copyText(Report.buildMarkdown(shownNotes()), "Notes copied as Markdown.", "Copy this text");
+  });
+
+  byId("download-md").addEventListener("click", function () {
+    saveFile(Report.buildMarkdown(shownNotes()), "text/markdown;charset=utf-8", MD_NAME, "Notes downloaded.", "copy-status");
+  });
+
+  byId("download-csv").addEventListener("click", function () {
+    saveFile(Csv.build(shownNotes()), "text/csv;charset=utf-8", CSV_NAME, "CSV downloaded.", "copy-status");
+  });
+
+  byId("print").addEventListener("click", function () {
+    window.print();
+  });
+
+  byId("provider").addEventListener("change", function () {
+    setProvider();
+    invalidatePreview();
+  });
+
+  byId("model").addEventListener("input", invalidatePreview);
+
+  byId("api-key").addEventListener("input", function () {
+    apiKey = byId("api-key").value;
+    byId("key-status").textContent = apiKey === "" ? "No key held." : "A key is held in this page's memory until you reload or press Forget key.";
+  });
+
+  byId("forget-key").addEventListener("click", function () {
+    forgetKey();
+    if (apiKey === "") byId("key-status").textContent = "No key held.";
+  });
+
+  byId("show-turns").addEventListener("click", function () {
+    if (turnsShown) hideTurns();
+    else renderTurns();
+  });
+  byId("leave-out-range").addEventListener("click", leaveOutRange);
+  byId("tick-all").addEventListener("click", function () {
+    excluded = [];
+    if (turnsShown) renderTurns();
+    invalidatePreview();
+    updatePlanNote();
+  });
+
+  byId("ai-preview").addEventListener("click", showPreview);
+  byId("ai-send").addEventListener("click", sendPlan);
+  byId("ai-stop").addEventListener("click", function () {
+    if (active) active.stop();
+  });
+})();

@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The page may contact two addresses and no others: the two model providers,
+         and only when you press Send in the optional AI mode. The browser enforces this. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.anthropic.com https://api.openai.com; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Call Transcript to CRM Notes</title>
+    <meta
+      name="description"
+      content="Paste one sales call transcript and get CRM-ready notes with fixed sections, every next step quoted from the transcript with its speaker and timestamp. Runs in your browser. No signup, no tracking."
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script src="guard.js"></script>
+  </head>
+  <body>
+    <p class="framed-note">
+      This tool only runs on its own page.
+      <a href="https://shenrydev.github.io/call-transcript-to-crm-notes/" target="_top" rel="noopener">Open Call Transcript to CRM Notes</a>.
+    </p>
+    <noscript><p class="noscript-note">This tool needs JavaScript. The notes are built in your browser.</p></noscript>
+    <main>
+      <header>
+        <p class="eyebrow">Open source GTM tool</p>
+        <h1>Call Transcript to CRM Notes</h1>
+        <p class="lede">
+          Paste one sales call transcript. Get CRM-ready notes with the same seven sections every
+          time, and every next step quoted as it was said, with who said it and when.
+        </p>
+        <p class="privacy">
+          <span class="dot" aria-hidden="true"></span>
+          It works only from the transcript you paste. It never fetches anything and never looks
+          anything up. A transcript holds other people's words, so nothing is stored and there is no
+          share link. The optional AI step sends the turns you leave ticked straight to the provider
+          you pick, and only after you approve the exact request.
+        </p>
+      </header>
+
+      <section id="paste" class="panel no-print" aria-labelledby="paste-title">
+        <h2 id="paste-title">1. Paste the transcript</h2>
+        <p class="body">
+          Plain text from your call recorder or meeting tool. Lines such as "Speaker: text" or
+          "[00:12:34] Speaker: text" are read into speaker turns, and so are WebVTT and SRT caption
+          files pasted as text. The transcript stays in this page.
+        </p>
+        <div class="settings">
+          <div class="field">
+            <label for="call-title">Call name (optional)</label>
+            <input id="call-title" type="text" maxlength="80" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="call-date">Date of the call</label>
+            <input id="call-date" type="date" autocomplete="off" aria-describedby="date-help" />
+          </div>
+        </div>
+        <p class="help" id="date-help">
+          The date is how "by Friday" or "in two weeks" becomes a day. The page never reads today's
+          date, so with no date set those are shown as said.
+        </p>
+        <div class="field">
+          <label for="transcript">The transcript</label>
+          <textarea id="transcript" rows="12" spellcheck="false" autocomplete="off" aria-describedby="transcript-count transcript-caps"></textarea>
+          <p class="help" id="transcript-count"></p>
+          <p class="help" id="transcript-read" role="status"></p>
+        </div>
+        <p class="help" id="transcript-caps">
+          Up to 200,000 characters and 2,000 turns. A longer transcript is cut at that length and the page says so.
+        </p>
+        <div class="actions">
+          <button type="button" id="load-example" class="button">Load an example</button>
+          <button type="button" id="clear" class="button">Clear everything</button>
+          <span id="load-status" class="help" role="status"></span>
+        </div>
+      </section>
+
+      <section id="sides" class="panel no-print" aria-labelledby="sides-title">
+        <h2 id="sides-title">2. The seller's side, the words and the CRM fields (optional)</h2>
+        <p class="body">
+          Tick the speakers on your side of the call. Objections are then taken only from the other
+          side, and an open question is checked against the other side's reply. With no one ticked,
+          every speaker is treated the same.
+        </p>
+        <fieldset class="columns">
+          <legend>Speakers on the seller's side</legend>
+          <div id="sellers" class="checks"></div>
+        </fieldset>
+        <details id="words-box">
+          <summary>Edit the words and the CRM fields</summary>
+          <div class="field">
+            <label for="commitment-words">Commitment words, with commas between them</label>
+            <textarea id="commitment-words" rows="4" spellcheck="false" autocomplete="off" aria-describedby="words-help"></textarea>
+          </div>
+          <div class="field">
+            <label for="objection-words">Objection words, with commas between them</label>
+            <textarea id="objection-words" rows="4" spellcheck="false" autocomplete="off" aria-describedby="words-help"></textarea>
+          </div>
+          <div class="field">
+            <label for="look-for">Names to look for, such as a competitor or a tool (starts empty)</label>
+            <textarea id="look-for" rows="2" spellcheck="false" autocomplete="off" aria-describedby="words-help"></textarea>
+            <p class="help" id="words-help">
+              A word matches at the start of a word, so "schedule" also finds "scheduled". The
+              starting lists are examples to edit, not a standard. Up to 40 words or short phrases in a list.
+            </p>
+          </div>
+          <p id="words-error" class="error" role="alert" hidden></p>
+          <div class="field">
+            <label for="crm-fields">CRM fields to suggest a value for, one on a line</label>
+            <textarea id="crm-fields" rows="6" spellcheck="false" autocomplete="off" aria-describedby="fields-help"></textarea>
+            <p class="help" id="fields-help">
+              Use the names of the fields in your own CRM. The starting list is an example to edit.
+              Up to 12 fields. The rules can fill three of them: Next step, Next step date and Budget stated.
+            </p>
+          </div>
+          <p id="fields-error" class="error" role="alert" hidden></p>
+          <div class="actions">
+            <button type="button" id="reset-words" class="button">Reset to the starting lists</button>
+          </div>
+        </details>
+      </section>
+
+      <section id="results" class="results" aria-labelledby="results-title" tabindex="-1">
+        <h2 id="results-title">3. The notes</h2>
+        <p id="results-empty" class="body">Paste a transcript above, or press "Load an example", and the notes appear here as you type.</p>
+        <div id="results-body" hidden>
+          <div class="field no-print" id="view-field" hidden>
+            <label for="notes-view">Which notes to show</label>
+            <select id="notes-view">
+              <option value="ai">The AI notes</option>
+              <option value="rules">The rules-only notes</option>
+            </select>
+            <p class="help" id="view-note"></p>
+          </div>
+          <p id="notes-title" class="headline"></p>
+          <p id="notes-note" class="mode-note"></p>
+          <p id="notes-meta" class="help"></p>
+          <p id="notes-cut" class="help warn" hidden></p>
+          <div id="notes-unverified" class="unverified" hidden></div>
+          <div id="notes-sections"></div>
+          <div class="actions no-print">
+            <button type="button" id="copy-md" class="button">Copy as Markdown</button>
+            <button type="button" id="download-md" class="button">Download .md</button>
+            <button type="button" id="download-csv" class="button">Download CSV</button>
+            <button type="button" id="print" class="button">Print</button>
+            <span id="copy-status" class="help" role="status"></span>
+          </div>
+          <div id="copy-box" class="copy-box no-print" hidden>
+            <label for="copy-text" id="copy-box-label">Copy this text</label>
+            <textarea id="copy-text" rows="8" readonly spellcheck="false"></textarea>
+          </div>
+          <p class="help no-print">
+            The CSV holds the suggested field updates and the next steps. It leaves out anything
+            under "Not found in the transcript". A cell that starts like a formula gets a leading
+            apostrophe, so a spreadsheet shows it as text.
+          </p>
+          <p class="help no-print">
+            There is no link to share these notes. A transcript holds other people's words, so it is
+            never put in an address. To hand the notes to someone, copy them, download them or print them.
+          </p>
+        </div>
+      </section>
+
+      <section id="ai" class="panel no-print" aria-labelledby="ai-title">
+        <h2 id="ai-title">4. AI notes (optional, bring your own key)</h2>
+        <p class="body">
+          The rules can only find words. If you have an API key from a model provider, a model can
+          read the turns you leave ticked and write the judgement sections too: a summary, the
+          objections, the field updates and the open questions. This step is off until you press Send.
+        </p>
+        <ul class="plain" id="ai-facts">
+          <li>
+            <strong>Where it goes.</strong> One request goes straight from your browser to the provider
+            you pick. There is no server of ours in between, and we never see your key or the transcript.
+          </li>
+          <li>
+            <strong>What is sent.</strong> The text of the turns you leave ticked below, with their
+            speaker names and timestamps, the call date, the names you marked as on the seller's side
+            and your CRM field names. Nothing else. You see the exact request before anything is sent.
+          </li>
+          <li>
+            <strong>Other people's words.</strong> The provider receives what the people on the call
+            said. Check that you are allowed to send it, and leave out any turn you are not.
+          </li>
+          <li>
+            <strong>Quotes are checked.</strong> Every next step, objection and field update must come
+            with a quote. The page looks for each quote in the turns you sent and shows who really
+            said it and when. A quote that is not there is marked "Not found in the transcript" and shown apart.
+          </li>
+          <li>
+            <strong>Your key.</strong> It is held in this page's memory only. It is never saved,
+            never put in a link or a download, and it is gone when you reload or press "Forget key".
+          </li>
+          <li>
+            <strong>Use a restricted key.</strong> Create a key just for this, with a low spending
+            limit and only the access it needs, and revoke it when you are done.
+          </li>
+          <li>
+            <strong>A draft to check.</strong> A model can be wrong, and words said on a call or
+            pasted into a transcript could try to steer it. A checked quote shows the words were
+            said, not that the model read them correctly.
+          </li>
+        </ul>
+
+        <div class="settings">
+          <div class="field">
+            <label for="provider">Provider</label>
+            <select id="provider"></select>
+          </div>
+          <div class="field">
+            <label for="model">Model id</label>
+            <input id="model" type="text" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="off" list="model-list" aria-describedby="model-help" />
+            <datalist id="model-list"></datalist>
+            <p class="help" id="model-help">An example default. Model names change, so type the one your key can use.</p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="api-key">API key</label>
+          <input id="api-key" type="password" maxlength="400" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="key-help" />
+          <p class="help" id="key-help">Sent only to the provider above, in a request header. Never stored.</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="forget-key" class="button">Forget key</button>
+          <span id="key-status" class="help" role="status">No key held.</span>
+        </div>
+
+        <fieldset class="columns">
+          <legend>Turns to send</legend>
+          <p class="help" id="ai-plan" role="status"></p>
+          <div class="settings">
+            <div class="field">
+              <label for="range-from">Leave out turns from number</label>
+              <input id="range-from" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="range-to">to number</label>
+              <input id="range-to" type="number" min="1" step="1" inputmode="numeric" autocomplete="off" />
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" id="leave-out-range" class="button">Leave out this range</button>
+            <button type="button" id="tick-all" class="button">Tick every turn</button>
+            <button type="button" id="show-turns" class="button">Show the turns to choose from</button>
+          </div>
+          <div id="turn-list" class="turns" hidden></div>
+        </fieldset>
+        <div class="actions">
+          <button type="button" id="ai-preview" class="button">Preview what will be sent</button>
+        </div>
+        <p id="ai-error" class="error" role="alert" hidden></p>
+
+        <div id="ai-preview-box" class="preview" hidden>
+          <p class="body" id="ai-preview-count"></p>
+          <p class="body" id="ai-preview-what"></p>
+          <label for="ai-preview-body">The exact request body</label>
+          <textarea id="ai-preview-body" rows="14" readonly spellcheck="false"></textarea>
+          <div class="actions">
+            <button type="button" id="ai-send" class="button button-strong">Send</button>
+            <button type="button" id="ai-stop" class="button" disabled>Stop</button>
+          </div>
+        </div>
+        <p id="ai-progress" class="body" role="status"></p>
+      </section>
+
+      <section id="how" class="panel" aria-labelledby="how-title">
+        <h2 id="how-title">How this is worked out</h2>
+        <ul class="plain">
+          <li>
+            <strong>Turns.</strong> A line that starts with a name and a colon starts a new turn. A
+            name is one to four words that each start with a capital letter. A timestamp before or
+            after the name is kept. In a caption file, each cue is a turn, and cues that follow each
+            other from one named speaker are joined. With no names at all, each line is a turn.
+          </li>
+          <li>
+            <strong>Next steps.</strong> A sentence is listed if it holds one of your commitment
+            words at the start of a word. It is quoted as said. The owner is whoever said it. At most 40 are shown.
+          </li>
+          <li>
+            <strong>Due dates.</strong> A date said in the same sentence, worked out from the call
+            date. "Friday" is the first Friday after the call date. "Next Friday" is the Friday of
+            the week after the call's week. "Next week" is the week that starts on the next Monday.
+            "End of the month" is the last day of the call's month. "In two weeks" is 14 days later.
+            "In one month" from January 31 is the last day of February. "March 1" with no year is the
+            first March 1 on or after the call date.
+          </li>
+          <li>
+            <strong>Objections.</strong> A sentence is listed if it holds one of your objection
+            words and was not said by a speaker you marked as on the seller's side. At most 30 are shown.
+          </li>
+          <li>
+            <strong>People.</strong> The speakers, and two or three capitalized words next to a job
+            title, such as "Name Surname, our CFO". A person mentioned with no title beside the name is not listed.
+          </li>
+          <li>
+            <strong>Numbers.</strong> Money, percentages and counts with a unit from a fixed list,
+            such as "85 seats". A name is found only if you add it to the names to look for.
+          </li>
+          <li>
+            <strong>Open questions.</strong> A simple check, not a reading of the call. A question
+            is listed when no one else replied within the next four turns, when the reply was only
+            another question, or when the reply holds a put-off phrase such as "get back to you" or "not sure".
+          </li>
+          <li>
+            <strong>CRM fields.</strong> Three have a rule. Next step is the commitment line with the
+            earliest date the rules could work out, or the last commitment line when none has a date.
+            Next step date is that line's date. Budget stated is the first amount of money in a
+            sentence that holds the word budget. Every other field is marked "needs a model or a person".
+          </li>
+          <li>
+            <strong>Judgement sections.</strong> The call summary is marked "needs a model or a
+            person" in the rules-only notes. The rules never write it.
+          </li>
+          <li>
+            <strong>The quote check.</strong> In the AI notes, a quote passes only if it is a piece of
+            one turn you sent, ignoring capitals, line breaks, extra spaces and the kind of
+            quote mark or dash. A changed word fails. A quote under 8 characters is too short to check and
+            fails. A person passes only if the name is in the transcript too.
+          </li>
+        </ul>
+      </section>
+
+      <section id="limits" class="panel" aria-labelledby="limits-title">
+        <h2 id="limits-title">Limits</h2>
+        <ul class="plain">
+          <li>
+            The rules-only notes are a word finder, not a reading of the call. They miss anything
+            worded in a way the rules do not expect, and they quote a sentence when a word is used in another sense.
+          </li>
+          <li>The owner of a next step is whoever said the line. "Can you send that over?" is listed under the person who asked.</li>
+          <li>A line that starts with a capitalized word and a colon, such as "Note: call back", is read as a speaker.</li>
+          <li>A weekday is always read as the next one after the call date, even when the speaker meant a past one. Dates written as 03/04/2027 are not read.</li>
+          <li>Up to 200,000 characters and 2,000 turns, a call name of 80 characters, 40 words in a list and 12 CRM fields.</li>
+          <li>English wording only.</li>
+          <li>It knows nothing that is not in the transcript. A transcript made by software can mishear a word or name the wrong speaker, and the notes will repeat it.</li>
+          <li>
+            A checked quote proves the words are in the turns you sent. It does not prove the model's
+            reading of them, its summary, its owner or due date for a step, or its field values.
+          </li>
+          <li>A model can be wrong, can be steered by text in a transcript, and may answer differently each time.</li>
+          <li>AI mode makes one request for a set of notes, with a two minute limit, and costs whatever your provider charges.</li>
+          <li>
+            Nothing is saved by the page. Reload it and the transcript, the notes and the key are
+            gone, unless you copied or downloaded the notes.
+          </li>
+        </ul>
+      </section>
+
+      <footer>
+        <p>
+          Want call notes like this wired into your CRM?
+          <a href="https://seankhenry.com/?intent=project#contact" rel="noopener">Talk to Sean Henry</a>.
+        </p>
+        <p>
+          <a href="https://github.com/shenrydev/call-transcript-to-crm-notes" rel="noopener">Source on GitHub</a>
+          · MIT license · No cookies, no analytics
+        </p>
+      </footer>
+    </main>
+
+    <script src="transcript.js"></script>
+    <script src="dates.js"></script>
+    <script src="extract.js"></script>
+    <script src="sample.js"></script>
+    <script src="verify.js"></script>
+    <script src="notes.js"></script>
+    <script src="report.js"></script>
+    <script src="csv.js"></script>
+    <script src="ai.js"></script>
+    <script src="net.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

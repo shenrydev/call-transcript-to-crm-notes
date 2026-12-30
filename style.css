@@ -1,0 +1,744 @@
+:root {
+  --bg: #07080a;
+  --surface: #0d0f14;
+  --text: #f5f7fa;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --live: #10b981;
+  --danger: #fca5a5;
+  --border: rgb(255 255 255 / 0.14);
+  --heat: 56 189 248;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f7f8fa;
+    --surface: #ffffff;
+    --text: #0b0d12;
+    --muted: #4b5563;
+    --accent: #0369a1;
+    --live: #047857;
+    --danger: #b91c1c;
+    --border: rgb(11 13 18 / 0.18);
+    --heat: 3 105 161;
+    color-scheme: light;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+main {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 3rem 1.25rem 2rem;
+}
+
+.eyebrow {
+  margin: 0 0 0.75rem;
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2rem, 6vw, 3rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+
+.lede {
+  max-width: 38rem;
+  margin: 1rem 0 0;
+  color: var(--muted);
+  font-size: 1.125rem;
+}
+
+.privacy {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 1.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--live);
+}
+
+.panel,
+.results {
+  margin-top: 1.5rem;
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+
+h2,
+h3,
+h4 {
+  margin: 0 0 0.9rem;
+  padding: 0;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+
+.results h3 {
+  margin-top: 2.25rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.results h4 {
+  margin-top: 1.5rem;
+  color: var(--text);
+}
+
+.body {
+  margin: 0 0 1rem;
+}
+
+.field {
+  margin-bottom: 1rem;
+}
+
+.field label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+input[type="text"],
+input[type="number"],
+input[type="password"],
+input[type="date"],
+select,
+textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+a:focus-visible,
+.button:focus-visible,
+textarea:focus-visible,
+.results:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.help {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.button {
+  min-height: 2.5rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.button-small {
+  min-height: 2rem;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.8rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 1.25rem 0 0;
+}
+
+.actions .help {
+  margin: 0;
+}
+
+.headline-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.headline {
+  margin: 0.25rem 0 0.75rem;
+  color: var(--accent);
+  font-size: clamp(1.5rem, 5vw, 2.25rem);
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+
+footer {
+  margin-top: 2.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+.offscreen {
+  position: fixed;
+  top: 0;
+  left: -9999px;
+}
+
+/* Read by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The text to copy by hand, shown when the clipboard is not available. */
+.copy-box {
+  margin-top: 0.75rem;
+}
+
+.copy-box label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: 0.9rem;
+}
+
+.copy-box textarea {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  resize: vertical;
+}
+
+/* Shown only once guard.js confirms the page is not inside another site's frame. */
+main {
+  visibility: hidden;
+}
+
+.ready main {
+  visibility: visible;
+}
+
+.framed main {
+  display: none;
+}
+
+.framed-note {
+  display: none;
+  padding: 2rem 1.25rem;
+}
+
+.framed .framed-note {
+  display: block;
+}
+
+.noscript-note {
+  padding: 2rem 1.25rem;
+}
+
+.print-only {
+  display: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+
+/* Section titles inside a panel. */
+.panel h3 {
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+textarea {
+  display: block;
+  max-width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  resize: vertical;
+}
+
+select {
+  appearance: auto;
+}
+
+input[type="checkbox"] {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--accent);
+}
+
+details > summary {
+  width: fit-content;
+  margin: 0 0 0.75rem;
+  color: var(--accent);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.error {
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  color: var(--danger);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.warn {
+  color: var(--danger);
+}
+
+.plain {
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.95rem;
+}
+
+.plain li {
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.plain li:first-child {
+  border-top: 0;
+}
+
+/* A group of tick boxes: the speakers, and the turns to send. */
+fieldset {
+  min-width: 0;
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+legend {
+  padding: 0 0.4rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0 0.9rem;
+}
+
+/* The turns to choose from. A long call has many, so the list scrolls. */
+.turns {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 22rem;
+  margin-top: 1rem;
+  padding: 0.75rem;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.1rem;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.check span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The request preview. Plain text in a read-only box. */
+.preview {
+  margin-top: 1.25rem;
+  padding: 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+}
+
+.preview label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.button-strong {
+  border-color: var(--accent);
+  background: rgb(var(--heat) / 0.16);
+  font-weight: 650;
+}
+
+/* The notes. Seven sections, each a short list or a table. All of it is plain text. */
+.mode-note {
+  margin: 0 0 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-left: 3px solid var(--accent);
+  background: rgb(var(--heat) / 0.08);
+  font-size: 0.9rem;
+}
+
+.notes-section {
+  overflow-wrap: anywhere;
+}
+
+.section-note {
+  margin: 0 0 0.75rem;
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.item-head {
+  margin: 0;
+  font-weight: 500;
+}
+
+.tag {
+  display: inline-block;
+  margin-right: 0.5rem;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.quote {
+  margin: 0.2rem 0 0;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--border);
+  font-size: 0.95rem;
+}
+
+.quote-source {
+  display: inline-block;
+  margin-left: 0.5rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.facts {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* The field updates: field, suggested value, supporting quote. */
+.fields {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.9rem;
+}
+
+.fields th,
+.fields td {
+  padding: 0.5rem 0.6rem 0.5rem 0;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.fields thead th {
+  border-top: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.fields tbody th {
+  font-weight: 600;
+}
+
+.fields .quote-source {
+  display: block;
+  margin: 0.15rem 0 0;
+}
+
+/* On a narrow screen each field becomes a short block instead of a row. */
+@media (max-width: 560px) {
+  .fields thead {
+    display: none;
+  }
+
+  .fields,
+  .fields tbody,
+  .fields tr,
+  .fields th,
+  .fields td {
+    display: block;
+  }
+
+  .fields tr {
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .fields th,
+  .fields td {
+    padding: 0.1rem 0;
+    border-top: 0;
+  }
+}
+
+.needs {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.none {
+  color: var(--muted);
+}
+
+/* What a model wrote that the page could not find in the transcript. */
+.unverified {
+  margin-top: 1.25rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+}
+
+.results .unverified h3 {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  color: var(--danger);
+}
+
+.unverified .tag {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.flag {
+  margin: 0.25rem 0 0;
+  color: var(--danger);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+#results,
+#ai {
+  scroll-margin-top: 1rem;
+}
+
+/* The printed notes: the seven sections on white, without the controls,
+   in small type so a call of a usual length fits on a page or two. */
+@media print {
+  :root {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --text: #000000;
+    --muted: #333333;
+    --accent: #000000;
+    --live: #000000;
+    --danger: #000000;
+    --border: #999999;
+    --heat: 0 0 0;
+    color-scheme: light;
+  }
+
+  body {
+    font-size: 8.5pt;
+    line-height: 1.25;
+  }
+
+  @page {
+    margin: 10mm;
+  }
+
+  main {
+    max-width: none;
+    padding: 0;
+  }
+
+  .no-print,
+  header,
+  #how,
+  #limits,
+  #results-title,
+  footer p:first-child {
+    display: none;
+  }
+
+  .results {
+    margin-top: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .headline {
+    margin: 0 0 0.2rem;
+    font-size: 15pt;
+  }
+
+  .mode-note {
+    padding: 0.2rem 0.4rem;
+    font-size: 8pt;
+  }
+
+  .results h3 {
+    margin: 0.45rem 0 0.15rem;
+    padding-top: 0.3rem;
+  }
+
+  .item {
+    padding: 0.12rem 0;
+  }
+
+  .help,
+  .facts,
+  .quote,
+  .detail,
+  .needs,
+  .fields,
+  .section-note {
+    margin-top: 0.1rem;
+    margin-bottom: 0.1rem;
+    font-size: 8pt;
+  }
+
+  .needs,
+  .unverified {
+    padding: 0.2rem 0.4rem;
+  }
+
+  .unverified {
+    margin-top: 0.3rem;
+  }
+
+  .fields th,
+  .fields td {
+    padding: 0.12rem 0.4rem 0.12rem 0;
+  }
+
+  .field-row {
+    break-inside: avoid;
+  }
+
+  .tag {
+    padding: 0 0.3rem;
+    font-size: 7pt;
+  }
+
+  .item {
+    break-inside: avoid;
+  }
+
+  h3,
+  h4 {
+    break-after: avoid;
+  }
+
+  footer {
+    margin-top: 0.4rem;
+    font-size: 7.5pt;
+  }
+}
