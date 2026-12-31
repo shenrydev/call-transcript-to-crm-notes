@@ -39,11 +39,16 @@
   var LOCAL = /[\p{L}\p{N}\p{M}._%+\-\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/gu;
   var HOST = /@[\p{L}\p{N}\p{M}\-\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+(?:\.[\p{L}\p{N}\p{M}\-\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+)+/uy;
   // The marks a phone number is written with: spaces, brackets, dots,
-  // slashes, a plus sign, and a hyphen or any of the dashes.
-  var PHONE_RUN = /[\d ()./+\-\u2010-\u2015\u2212]+/g;
-  // What may not stand right before a phone number, and right after it.
-  var NOT_BEFORE = /[\p{L}\p{N}@$\u20ac\u00a3.,]$/u;
-  var NOT_AFTER = /^[\p{L}\p{N}%]/u;
+  // slashes, a plus sign, and a hyphen or any of the dashes. An invisible
+  // character between two digits is stepped over like a mark.
+  var PHONE_RUN = /[\d ()./+\-\u2010-\u2015\u2212\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/g;
+  // What may not stand right before a phone number: a letter, a digit of
+  // another script, an @, a currency sign or a comma. Nor may a dot,
+  // unless the dot only ends the word before, as in "Call.415-555-0134".
+  var NOT_BEFORE = /[\p{L}\p{N}@$\u20ac\u00a3,]$/u;
+  var NOT_BEFORE_DOT = /[\p{N}@$\u20ac\u00a3,.]$/u;
+  // A percent sign right after it means it is a share, not a number to call.
+  var NOT_AFTER = /^%/;
   // A day written with a four-digit year first or last, such as
   // 2026-12-18, 18.12.2026 or 12/18/2026. Not a phone number.
   var DAY = /^(\d{1,4})[./\-\u2010-\u2015\u2212](\d{1,2})[./\-\u2010-\u2015\u2212](\d{1,4})$/;
@@ -240,13 +245,15 @@
     while ((match = PHONE_RUN.exec(text)) !== null) {
       var groups = digitGroups(text, match.index, match.index + match[0].length);
       if (groups.length === 0) continue;
-      // A number cannot end right before a letter, a digit of another script or a percent sign.
       var end = groups.length - 1;
       if (NOT_AFTER.test(text.slice(groups[end].to, groups[end].to + 2))) end--;
       var a = 0;
       while (a <= end) {
-        // Nor can it start right after a letter, a currency sign, a dot or a comma.
-        if (NOT_BEFORE.test(text.slice(Math.max(0, groups[a].digits - 2), groups[a].digits))) {
+        var lead = text.slice(Math.max(0, groups[a].digits - 2), groups[a].digits);
+        // After a dot, only the first digits of the run may start a number,
+        // and only when the run does not follow a figure or a currency sign.
+        var blocked = NOT_BEFORE.test(lead) || (/\.$/.test(lead) && (a > 0 || NOT_BEFORE_DOT.test(text.slice(Math.max(0, match.index - 2), match.index))));
+        if (blocked) {
           a++;
           continue;
         }
@@ -335,7 +342,7 @@
 
   // ---- Text that a cap cut short ------------------------------------------
 
-  var PHONE_MARK = /[\d ()./+\-\u2010-\u2015\u2212]/;
+  var PHONE_MARK = /[\d ()./+\-\u2010-\u2015\u2212\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
 
   // `text` ends where a cap cut it, so its end may be the start of
   // something that would have been replaced had it been whole. This

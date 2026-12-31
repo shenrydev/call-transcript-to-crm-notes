@@ -553,3 +553,27 @@ test("trimming the end of a very long turn does not hang", () => {
   for (const text of ["5 ".repeat(90000) + "x 5", "a ".repeat(90000), "(5) 5-".repeat(30000), "Project ".repeat(20000)]) Mask.trimCut(text, ["Project Falcon", "5 5 5"]);
   assert.ok(Date.now() - started < 3000);
 });
+
+// ---- Numbers written right against other text ----
+
+const tight = [
+  ["Call.415-555-0134 now", "Call.[PHONE 1] now"],
+  ["see p.4155550134 there", "see p.[PHONE 1] there"],
+  ["Ring 415-555-0134ext 12", "Ring [PHONE 1]ext 12"],
+  ["Ring 415-555-0134x12 today", "Ring [PHONE 1]x12 today"],
+  ["Ring 415\u00ad555\u00ad0134 today", "Ring [PHONE 1] today"],
+  ["Ring 415\u2060555\u20600134 today", "Ring [PHONE 1] today"],
+];
+for (const [text, masked] of tight) {
+  test(`in ${JSON.stringify(text)} the phone number is replaced whole`, () => {
+    const made = one(text);
+    assert.equal(made.text, masked);
+    assert.doesNotMatch(made.text, /415|555|0134/);
+  });
+}
+
+for (const text of ["It was $.50 each.", "We pay $1,250,000.50 a year.", "Growth was 12345678% last year.", "Order A1234567 shipped.", "Due 2026-12-18th.", "Seats: 120x."]) {
+  test(`${JSON.stringify(text)} still holds no phone number`, () => {
+    assert.equal(one(text).text, text);
+  });
+}

@@ -276,7 +276,7 @@ A field template, `call-transcript-to-crm-notes-fields.json`:
 - The notes are for one transcript at a time. The timeline holds up to 20 different calls, each from a saved notes file of up to 300,000 characters. A file that repeats a call already held, or that is refused, takes none of the 20 places. When you pick more files than there is room for, files are read in order until the timeline is full and the rest are not read. The page then says how many files were picked, how many were used, which were not used and why (as "File 3", never by name), how many were the same as another, and how many were left out.
 - A saved notes file always holds what the rules found, never AI notes. It needs the date of the call, and it holds at most the first 4,000 distinct words of a call.
 - Up to 12 words or short phrases for a field, and up to 40 extra words to mask, each 2 to 60 characters. One request may have at most 500 different things replaced.
-- Masking finds an email address written with letters and digits of any script, with or without accents, whatever its length, as long as the part after the @ has a dot in it. It finds a phone number as a run of 7 to 15 of the digits 0 to 9 with spaces, brackets, dots, slashes, a plus sign, hyphens or dashes between them. A day with a four-digit year from 1900 to 2099 first or last and a real month and day, such as 2026-12-18, 18.12.2026 or 12/18/2026, is not taken for a phone number. Any other run of that shape is, so 0171-23-4567 is masked.
+- Masking finds an email address written with letters and digits of any script, with or without accents, whatever its length, as long as the part after the @ has a dot in it. It finds a phone number as a run of 7 to 15 of the digits 0 to 9 with spaces, brackets, dots, slashes, a plus sign, hyphens or dashes between them. A day with a four-digit year from 1900 to 2099 first or last and a real month and day, such as 2026-12-18, 18.12.2026 or 12/18/2026, is not taken for a phone number. Any other run of that shape is, so 0171-23-4567 is masked. A run that comes right after a letter, a currency sign or a comma, as in A1234567 or $1,250,000, or right before a percent sign, is not taken for a phone number.
 - A run of more than 15 digits is taken apart at its spaces and each part is checked on its own, so two phone numbers side by side, or a phone number next to a date, are each handled. A long run in groups that are each too short to be a number, such as a card number written 1234 5678 9012 3456 or two phone numbers that are both written with spaces and no other mark, is not masked.
 - A listed word is found as a whole word in any capitals, with any kind of apostrophe, hyphen or dash, with an accent typed as one character or as two, in full-width letters, and with a soft hyphen or another invisible character inside it. Masking does not detect names.
 - With masking on, a transcript over the 200,000 character cap loses the end of its last turn before it is sent: the last word, any digits left at the end, and any words that begin a listed phrase. The preview says how many characters were left out.
@@ -298,7 +298,7 @@ Needs Node 20 or newer. No install step.
 node --test
 ```
 
-There are 1299 tests. They run on Linux and Windows on every push. No test calls a real provider or uses a real key.
+There are 1311 tests. They run on Linux and Windows on every push. No test calls a real provider or uses a real key.
 
 ## Files
 
