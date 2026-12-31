@@ -156,12 +156,6 @@
     return first <= 12 || second <= 12;
   }
 
-  // 7 to 15 digits make a phone number, unless they are a day.
-  function isPhone(text) {
-    var count = digits(text);
-    return count >= 7 && count <= 15 && !isDay(text);
-  }
-
   // Each group of digits in text[from, to) as { from, to, plus, open }:
   // `from` takes in a "(" or a "+" written right before the digits.
   function digitGroups(text, from, to) {
@@ -186,22 +180,20 @@
     return groups;
   }
 
-  // The phone numbers among groups[a..b] of one run, added to `found`.
-  // A run of up to 15 digits is one number. A longer run is several things
-  // written side by side, so it is taken apart at its spaces: each part
-  // that is a number on its own is replaced, a day is stepped over, and
-  // what lies between those is counted again.
+  // What to replace among groups[a..b] of one run, added to `found`.
+  // The run is taken apart at its spaces. A part that is a day stays and
+  // divides the run. Between days, a stretch of parts with 7 or more
+  // digits in all is replaced, however long it is: a long card or account
+  // number is hidden like a phone number, since hiding too much is the
+  // safe mistake. Numbers side by side get a placeholder each where one
+  // can be told from the next: a part with 7 or more digits of its own
+  // is one by itself, and a part that opens with a plus sign or a bracket
+  // starts a new one once the number before it has 7 digits. A piece left with
+  // fewer than 7 digits is joined to its neighbour, so nothing of a
+  // stretch that is replaced stays behind.
   function phonesIn(text, groups, a, b, found) {
     function piece(i, j) {
       return text.slice(groups[i].from, groups[j].to);
-    }
-    function add(i, j) {
-      found.push({ from: groups[i].from, to: groups[j].to, kind: "phone" });
-    }
-    var whole = piece(a, b);
-    if (digits(whole) <= 15) {
-      if (isPhone(whole)) add(a, b);
-      return;
     }
     // The parts with white space between them, as [first group, last group].
     var parts = [];
@@ -211,29 +203,30 @@
     }
     var stretch = [];
     function close() {
-      if (stretch.length === 0) return;
-      var first = stretch[0][0];
-      var last = stretch[stretch.length - 1][1];
-      if (digits(piece(first, last)) <= 15) {
-        if (isPhone(piece(first, last))) add(first, last);
-      } else {
-        // Still too long: a part that opens with a bracket starts a new
-        // number once the one before it is long enough to be one.
-        var start = 0;
-        for (var k = 1; k <= stretch.length; k++) {
-          if (k < stretch.length && !(groups[stretch[k][0]].open && digits(piece(stretch[start][0], stretch[k - 1][1])) >= 7)) continue;
-          if (isPhone(piece(stretch[start][0], stretch[k - 1][1]))) add(stretch[start][0], stretch[k - 1][1]);
-          start = k;
-        }
+      if (stretch.length > 0 && digits(piece(stretch[0][0], stretch[stretch.length - 1][1])) >= 7) {
+        var pieces = [];
+        stretch.forEach(function (part, at) {
+          var last = pieces[pieces.length - 1];
+          var lead = groups[part[0]];
+          var alone = digits(piece(part[0], part[1])) >= 7;
+          var fresh = at === 0 || alone || last[2] || ((lead.plus || lead.open) && digits(piece(last[0], last[1])) >= 7);
+          if (fresh) pieces.push([part[0], part[1], alone]);
+          else last[1] = part[1];
+        });
+        var joined = [];
+        pieces.forEach(function (one) {
+          var before = joined[joined.length - 1];
+          if (before && (digits(piece(before[0], before[1])) < 7 || digits(piece(one[0], one[1])) < 7)) before[1] = one[1];
+          else joined.push(one);
+        });
+        joined.forEach(function (one) {
+          found.push({ from: groups[one[0]].from, to: groups[one[1]].to, kind: "phone" });
+        });
       }
       stretch = [];
     }
     parts.forEach(function (part) {
-      var words = piece(part[0], part[1]);
-      if (isPhone(words)) {
-        close();
-        add(part[0], part[1]);
-      } else if (isDay(words)) close();
+      if (isDay(piece(part[0], part[1]))) close();
       else stretch.push(part);
     });
     close();
@@ -257,11 +250,8 @@
           a++;
           continue;
         }
-        var b = a;
-        // A plus sign starts a new number.
-        while (b < end && !groups[b + 1].plus) b++;
-        phonesIn(text, groups, a, b, found);
-        a = b + 1;
+        phonesIn(text, groups, a, end, found);
+        break;
       }
     }
   }

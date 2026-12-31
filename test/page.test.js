@@ -2028,10 +2028,11 @@ const HOSTILE_LINES = [
   "Omar Vance: Then Dun\u00admarrow, Dun\u200bmarrow, Dun\u2060marrow and \uff24\uff55\uff4e\uff4d\uff41\uff52\uff52\uff4f\uff57.",
   "Dana Whitlock: Write to \u00e9mile@soci\u00e9t\u00e9.example, \u7528\u6237@\u4f8b\u5b50.example or " + "q".repeat(70) + ".zed@longpart.example.",
   "Dana Whitlock: Ring 415\u2011555\u20110166, 415\u2013555\u20130188, 415/555/0155 or 0171-23-4567.",
+  "Dana Whitlock: Or 415 555 0111 415 555 0133, and the account is 90817263549081726354.",
   "Bartholomew-Maximilian Featherstonehaugh-Cholmondeley Wolfeschlegelstein Smith: Hello from 415-555-0122.",
 ];
 const HOSTILE_SECRETS = [
-  "0134", "0199", "0177", "0166", "0188", "0155", "0171", "4567", "0122",
+  "0134", "0199", "0177", "0166", "0188", "0155", "0171", "4567", "0122", "0111", "0133", "9081", "6354",
   "Brien", "Jos", "Coca", "Cola", "Dun", "marrow", "\uff24\uff55", "\uff52\uff4f\uff57",
   "\u00e9mile", "soci\u00e9t\u00e9", "\u7528\u6237", "\u4f8b\u5b50", "qqqq", "zed", "longpart",
   "Wolfeschlegelstein", "jane", "secretcorp", "Project", "Falc",

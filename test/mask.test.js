@@ -76,8 +76,10 @@ for (const text of notPhones) {
   });
 }
 
-test("a run of more than 15 digits is not a phone number", () => {
-  assert.equal(one("Card 1234 5678 9012 3456 7890.").text, "Card 1234 5678 9012 3456 7890.");
+test("a run of more than 15 digits is masked too: it is no phone number, but masking errs on the side of hiding a long card or account number", () => {
+  const made = one("Card 1234 5678 9012 3456 7890.");
+  assert.equal(made.text, "Card [PHONE 1].");
+  assert.equal(made.entries[0].original, "1234 5678 9012 3456 7890");
 });
 
 // ---- Listed words ----
@@ -362,9 +364,47 @@ for (const [text, masked] of sideBySide) {
   });
 }
 
-test("a long run of digits in groups too short to be a number each is still left alone", () => {
-  assert.equal(one("Card 1234 5678 9012 3456 7890.").text, "Card 1234 5678 9012 3456 7890.");
-  assert.equal(one("Counts 12 34 56 78 90 12 34 56 78 here.").text, "Counts 12 34 56 78 90 12 34 56 78 here.");
+const longRuns = [
+  ["Ring 415 555 0134 415 555 0199 today.", "Ring [PHONE 1] today."],
+  ["Card 1234 5678 9012 3456 7890.", "Card [PHONE 1]."],
+  ["Account 12345678901234567890 is ours.", "Account [PHONE 1] is ours."],
+  ["IBAN digits 1234-5678-9012-3456-7890-12 here.", "IBAN digits [PHONE 1] here."],
+  ["Counts 12 34 56 78 90 12 34 56 78 here.", "Counts [PHONE 1] here."],
+  ["Ring 415 555 0134 415-555-0199 415 555 0177 now.", "Ring [PHONE 1] [PHONE 2] [PHONE 3] now."],
+  ["Ring 415 555 0134 2026-12-18 415 555 0199 4155550177 now.", "Ring [PHONE 1] 2026-12-18 [PHONE 2] [PHONE 3] now."],
+  ["Desk (415) 555 0134 (41) 5 12345678901234567 x", "Desk [PHONE 1] [PHONE 2] x"],
+  ["Ref 12345678901234567890 2026-12-18 12 34 here", "Ref [PHONE 1] 2026-12-18 12 34 here"],
+];
+for (const [text, masked] of longRuns) {
+  test(`in ${JSON.stringify(text)} a run of 7 or more digits is masked however long it is, and only a date or a short number stays`, () => {
+    const made = one(text);
+    assert.equal(made.text, masked);
+    assert.equal(Mask.restore(made.text, made.entries), text);
+  });
+}
+
+test("with any mix of digits, spaces and marks, what is left after masking holds no 7 digits in a row of marks and digits, except in a date", () => {
+  let seed = 7;
+  const rand = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const pieces = ["415", "555", "0134", "12", "7", "1234567", "12345678901234567", "2026-12-18", "18.12.2026", "(415)", "+1", "-", " ", " ", " ", ".", "/", "(", ")"];
+  for (let round = 0; round < 3000; round++) {
+    let text = "x ";
+    const count = 1 + Math.floor(rand() * 12);
+    for (let i = 0; i < count; i++) text += pieces[Math.floor(rand() * pieces.length)];
+    text += " y";
+    const made = one(text);
+    assert.equal(Mask.restore(made.text, made.entries), text);
+    // What is left: in each run of digits and marks, the parts between dates hold fewer than 7 digits.
+    const rest = made.text.replace(/\[PHONE \d+\]/g, "#");
+    for (const run of rest.match(/[\d ()./+-]+/g) || []) {
+      let count = 0;
+      for (const part of run.trim().split(/\s+/)) {
+        if (/^(\d{4}-\d{2}-\d{2}|\d{2}\.\d{2}\.\d{4})$/.test(part.replace(/^[-./()+]*[-./)]|[-./+()]+$/g, ""))) count = 0;
+        else count += part.replace(/\D/g, "").length;
+        assert.ok(count < 7, JSON.stringify([text, made.text]));
+      }
+    }
+  }
 });
 
 // ---- Listed words written with other characters ----
