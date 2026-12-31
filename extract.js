@@ -18,6 +18,8 @@
     // The CRM field list.
     fields: 12,
     field: 40,
+    // The words a field's own rule looks for.
+    fieldWords: 12,
     // The most of each thing that is kept, and the longest quote.
     steps: 40,
     objections: 30,
@@ -56,6 +58,7 @@
   var ABBREVIATIONS = ["mr", "mrs", "ms", "dr", "inc", "ltd", "co", "corp", "vs", "etc", "st", "no", "jr", "sr", "e.g", "i.e", "approx", "est"];
 
   var NEEDS = "Needs a model or a person.";
+  var OWN_NEEDS = "None of this field's words were found. Needs a model or a person.";
 
   function isPlain(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -156,6 +159,61 @@
         message: "The field list has a part that is not accepted. Use up to " + LIMITS.fields + " names, each on its own line, each used once, 2 to " + LIMITS.field + " characters of letters, digits and spaces.",
       };
     return { ok: true, fields: fields };
+  }
+
+  // The words of one field's own rule. An empty list means the field has
+  // none. Returns a clean copy, or null if a word is off or there are too many.
+  function normalizeFieldWords(list) {
+    if (!Array.isArray(list) || list.length > LIMITS.fieldWords) return null;
+    return normalizeWordList(list, true);
+  }
+
+  // Reads the typed field list when a line may carry a rule of its own:
+  // a name, then a colon, then the words to look for with commas between
+  // them, as in "Sign-off: sign off, approves". A line with no colon is a
+  // name alone. Returns { ok, fields, words } with one list of words for
+  // each field, or { ok: false, message }.
+  function parseFieldRules(text) {
+    if (typeof text !== "string") return { ok: false, message: "The field list could not be read." };
+    var lines = text.split(/\r?\n/).filter(function (line) {
+      return line.trim() !== "";
+    });
+    if (lines.length === 0) return { ok: false, message: "The field list is empty. Add a field name on a line, or reset the list." };
+    var bad = {
+      ok: false,
+      message:
+        "The field list has a part that is not accepted. Use up to " + LIMITS.fields + " names, each on its own line, each used once, 2 to " + LIMITS.field +
+        " characters of letters, digits and spaces. A name may be followed by a colon and up to " + LIMITS.fieldWords + " words or short phrases to look for, with commas between them.",
+    };
+    var names = [];
+    var words = [];
+    for (var i = 0; i < lines.length; i++) {
+      var colon = lines[i].indexOf(":");
+      names.push(colon === -1 ? lines[i] : lines[i].slice(0, colon));
+      var parts = (colon === -1 ? "" : lines[i].slice(colon + 1))
+        .split(",")
+        .map(function (part) {
+          return part.trim();
+        })
+        .filter(function (part) {
+          return part !== "";
+        });
+      var list = normalizeFieldWords(parts);
+      if (list === null) return bad;
+      words.push(list);
+    }
+    var fields = normalizeFields(names);
+    return fields === null ? bad : { ok: true, fields: fields, words: words };
+  }
+
+  // The field list as text for the box: a name on a line, with its words after a colon when it has any.
+  function fieldRulesText(fields, words) {
+    return fields
+      .map(function (name, index) {
+        var list = Array.isArray(words) && Array.isArray(words[index]) ? words[index] : [];
+        return list.length > 0 ? name + ": " + list.join(", ") : name;
+      })
+      .join("\n");
   }
 
   // ---- Sentences --------------------------------------------------------
@@ -281,11 +339,13 @@
   // ---- The extraction ---------------------------------------------------
 
   // Reads a parsed transcript. `options` is
-  //   { callDate, sellers, words, fields }
+  //   { callDate, sellers, words, fields, fieldWords }
   // callDate   "YYYY-MM-DD" or "" when none is set
   // sellers    the names of the speakers on the seller's side
   // words      { commitment, objection, lookFor }, already checked
   // fields     the CRM field names, already checked
+  // fieldWords the words of each field's own rule, one list for each
+  //            field, already checked. Left out, no field has a rule of its own
   // `Dates` is dates.js, handed in so this file loads nothing itself.
   function extract(parsed, options, Dates) {
     var turns = parsed && Array.isArray(parsed.turns) ? parsed.turns : [];
@@ -319,6 +379,12 @@
     var objection = wordPattern(words.objection || []);
     var lookFor = (words.lookFor || []).map(function (word) {
       return { word: word, pattern: wordPattern([word]), count: 0, first: null };
+    });
+    // A field with words of its own: the first line that holds one of them.
+    var given = Array.isArray(opts.fieldWords) ? opts.fieldWords : [];
+    var ownRules = fields.map(function (field, index) {
+      var list = Array.isArray(given[index]) ? given[index] : [];
+      return list.length === 0 ? null : { pattern: wordPattern(list), count: 0, first: null };
     });
 
     var out = {
@@ -448,6 +514,18 @@
           out.dates.push(entry);
         });
 
+        // Fields with words of their own, from any speaker.
+        ownRules.forEach(function (rule) {
+          if (rule === null) return;
+          var hit = rule.pattern.exec(plain);
+          if (hit === null) return;
+          rule.count++;
+          if (rule.first === null) {
+            rule.first = place(turn);
+            rule.first.quote = quoteAround(sentence, hit.index);
+          }
+        });
+
         // Names the user asked to look for.
         lookFor.forEach(function (entry) {
           var hit = entry.pattern.exec(plain);
@@ -516,16 +594,18 @@
       });
     }
 
-    // The CRM fields. Three have a rule. The rest need a model or a person.
+    // The CRM fields. Three have a rule, and a field with words of its own
+    // has that rule in their place. The rest need a model or a person.
     var next = null;
     out.steps.forEach(function (step) {
       if (step.dueIso === "") return;
       if (next === null || step.dueIso < next.dueIso) next = step;
     });
     if (next === null && out.steps.length > 0) next = out.steps[out.steps.length - 1];
-    fields.forEach(function (field) {
+    fields.forEach(function (field, index) {
       var id = field.toLowerCase();
       var row = { field: field, value: "", quote: "", turn: 0, speaker: "", time: "", needs: true, note: NEEDS };
+      var rule = ownRules[index];
       function fill(value, from) {
         row.value = value;
         row.quote = from.quote;
@@ -535,7 +615,13 @@
         row.needs = false;
         row.note = "";
       }
-      if (id === "next step" && next !== null) fill(next.quote, next);
+      if (rule !== null) {
+        // The suggested value is the line itself. The rules never reword it.
+        row.own = true;
+        row.lines = rule.count;
+        if (rule.first !== null) fill(rule.first.quote, rule.first);
+        else row.note = OWN_NEEDS;
+      } else if (id === "next step" && next !== null) fill(next.quote, next);
       else if (id === "next step date" && next !== null && next.dueText !== "") fill(next.due !== "" ? next.due : next.dueText, next);
       else if (id === "budget stated" && budget !== null) fill(budget.value, budget);
       else if (id === "next step" || id === "next step date" || id === "budget stated") row.note = "The rules found nothing for this field.";
@@ -551,6 +637,7 @@
     DEFAULT_FIELDS: DEFAULT_FIELDS,
     PUT_OFFS: PUT_OFFS,
     NEEDS: NEEDS,
+    OWN_NEEDS: OWN_NEEDS,
     cleanWord: cleanWord,
     normalizeWordList: normalizeWordList,
     defaultWords: defaultWords,
@@ -559,6 +646,9 @@
     normalizeFields: normalizeFields,
     defaultFields: defaultFields,
     parseFields: parseFields,
+    normalizeFieldWords: normalizeFieldWords,
+    parseFieldRules: parseFieldRules,
+    fieldRulesText: fieldRulesText,
     splitSentences: splitSentences,
     quoteAround: quoteAround,
     extract: extract,

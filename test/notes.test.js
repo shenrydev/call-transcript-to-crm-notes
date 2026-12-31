@@ -277,3 +277,21 @@ test("the notes are never given a key: the code has no word for one", () => {
   const code = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "notes.js"), "utf8").replace(/\/\/.*$/gm, "");
   assert.doesNotMatch(code, /apiKey|\bkey\b/i);
 });
+
+// ---- A field with words of its own ----
+
+test("a field with words of its own shows the line, who said it, and how many lines hold one of its words", () => {
+  const notes = rules(Sample.TRANSCRIPT, { sellers: Sample.SELLERS, fields: ["Money", "Rival", "Champion"], fieldWords: [["budget", "quote was"], ["looking at"], ["champion"]] });
+  assert.deepEqual(section(notes, "fields").table.map((row) => [row.field, row.needs, row.value, row.where, row.note]), [
+    ["Money", false, "Their quote was $38,000 a year.", "Odette Farnsby, 00:02:40, the first of 3 lines that hold one of its words", ""],
+    ["Rival", false, "We are also looking at Dunmarrow.", "Odette Farnsby, 00:02:40", ""],
+    ["Champion", true, "", "", "None of this field's words were found. Needs a model or a person."],
+  ]);
+  assert.match(section(notes, "fields").note, /A field you gave words of its own is filled with the first line that holds one of them, from any speaker, quoted as said\. When none of its words are found it needs a model or a person\.$/);
+});
+
+test("with no words for any field, the notes are exactly what they were before fields could have words", () => {
+  const before = rules(Sample.TRANSCRIPT, { sellers: Sample.SELLERS });
+  assert.deepEqual(rules(Sample.TRANSCRIPT, { sellers: Sample.SELLERS, fieldWords: [] }), before);
+  assert.doesNotMatch(section(before, "fields").note, /words of its own/);
+});

@@ -189,12 +189,18 @@
     fields.note =
       "Three fields have a rule. Next step is the commitment line with the earliest date the rules could work out, or the last commitment line when none has a date. " +
       "Next step date is that line's date. Budget stated is the first amount of money in a line that holds the word budget. Every other field needs a model or a person.";
+    if (
+      extraction.fields.some(function (row) {
+        return row.own === true;
+      })
+    )
+      fields.note += " A field you gave words of its own is filled with the first line that holds one of them, from any speaker, quoted as said. When none of its words are found it needs a model or a person.";
     fields.table = extraction.fields.map(function (row) {
       return {
         field: row.field,
         value: row.value,
         quote: row.quote,
-        where: row.needs ? "" : where(row),
+        where: row.needs ? "" : where(row) + (row.own === true && row.lines > 1 ? ", the first of " + row.lines + " lines that hold one of its words" : ""),
         speaker: row.needs ? "" : row.speaker !== "" ? row.speaker : "Unknown speaker",
         time: row.time,
         needs: row.needs,

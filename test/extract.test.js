@@ -432,3 +432,104 @@ test("a long transcript of repeated near-matches is read without delay", () => {
   run("Dana Whitlock: " + "1,".repeat(40000));
   assert.ok(Date.now() - started < 8000);
 });
+
+// ---- A field with words of its own ----
+
+const Sample = require("../sample.js");
+const RULES = "Money: budget, quote was\nSign-off: sign off, approves\nDeadline: live by, contract ends\nRival: looking at\nChampion: champion, sponsor\nNext step";
+
+test("a line of the field list may carry words after a colon, and a line without one is a name alone", () => {
+  assert.deepEqual(Extract.parseFieldRules(RULES), {
+    ok: true,
+    fields: ["Money", "Sign-off", "Deadline", "Rival", "Champion", "Next step"],
+    words: [["budget", "quote was"], ["sign off", "approves"], ["live by", "contract ends"], ["looking at"], ["champion", "sponsor"], []],
+  });
+  assert.deepEqual(Extract.parseFieldRules("  Pain  :  Takes ,, HOURS every \r\n\r\nNext step:\nTimeline :"), { ok: true, fields: ["Pain", "Next step", "Timeline"], words: [["takes", "hours every"], [], []] });
+});
+
+test("a field list with no colon in it is read exactly as it was before fields could have words", () => {
+  for (const text of ["Next step\r\n\r\n  Close date  \nMEDDIC (pain)", Extract.defaultFields().join("\n"), "Budget stated\nChampion"]) {
+    const old = Extract.parseFields(text);
+    const now = Extract.parseFieldRules(text);
+    assert.deepEqual(now.fields, old.fields);
+    assert.deepEqual(now.words, old.fields.map(() => []));
+  }
+});
+
+for (const bad of ["", "   ", "Money: (a+)+$", "Money: x", "Money: " + Array.from({ length: 13 }, (_, i) => "word" + i).join(", "), "Money: budget\nmoney: price", "=1+1: budget", "Money: <b>", "Money: " + "y".repeat(41), "A: b: c[", Array.from({ length: 13 }, (_, i) => "Field " + i).join("\n")]) {
+  test(`the field list ${JSON.stringify(bad.slice(0, 24))} with words is refused`, () => {
+    assert.equal(Extract.parseFieldRules(bad).ok, false);
+  });
+}
+
+test("a field list that is not text is refused", () => {
+  for (const value of [null, undefined, 7, [], {}]) assert.equal(Extract.parseFieldRules(value).ok, false);
+});
+
+test("the field list is written back to the box with its words after a colon", () => {
+  const read = Extract.parseFieldRules(RULES);
+  assert.equal(Extract.fieldRulesText(read.fields, read.words), RULES);
+  assert.equal(Extract.fieldRulesText(["Next step", "Timeline"], []), "Next step\nTimeline");
+  assert.equal(Extract.fieldRulesText(["Next step"], undefined), "Next step");
+});
+
+test("a field's words are checked like any other word list, with at most 12 for a field", () => {
+  assert.deepEqual(Extract.normalizeFieldWords([]), []);
+  assert.deepEqual(Extract.normalizeFieldWords(["Sign Off", "sign off", "approves"]), ["sign off", "approves"]);
+  assert.equal(Extract.normalizeFieldWords(Array.from({ length: 13 }, (_, i) => "word" + i)), null);
+  for (const bad of [null, "budget", ["(a+)+$"], [7], ["x"]]) assert.equal(Extract.normalizeFieldWords(bad), null);
+  assert.equal(Extract.LIMITS.fieldWords, 12);
+});
+
+test("on the example, four fields with words of their own are filled with the first line that holds one, and one is left for a model or a person", () => {
+  const read = Extract.parseFieldRules(RULES);
+  const found = run(Sample.TRANSCRIPT, { sellers: Sample.SELLERS, fields: read.fields, fieldWords: read.words });
+  assert.deepEqual(found.fields.map((row) => [row.field, row.needs, row.value, row.speaker, row.time, row.lines]), [
+    ["Money", false, "Their quote was $38,000 a year.", "Odette Farnsby", "00:02:40", 3],
+    ["Sign-off", false, "Who else needs to sign off?", "Maren Solvik", "00:03:35", 2],
+    ["Deadline", false, "The current contract ends at the end of the month, but realistically we want to be live by March 1.", "Odette Farnsby", "00:04:14", 1],
+    ["Rival", false, "We are also looking at Dunmarrow.", "Odette Farnsby", "00:02:40", 1],
+    ["Champion", true, "", "", "", 0],
+    ["Next step", false, "I will introduce you to Rosalind by email tomorrow.", "Odette Farnsby", "00:05:30", undefined],
+  ]);
+  assert.equal(found.fields[4].note, "None of this field's words were found. Needs a model or a person.");
+  found.fields.filter((row) => !row.needs).forEach((row) => {
+    assert.equal(row.value, row.quote);
+    assert.ok(Sample.TRANSCRIPT.includes(row.quote), row.quote);
+  });
+});
+
+test("a field's word matches at the start of a word, in any capitals, and not inside one", () => {
+  const found = run("Dana Whitlock: The BUDGETS are set.\nOmar Vance: It is a prebudget year.", { fields: ["Money", "Other"], fieldWords: [["budget"], ["year."]] });
+  assert.equal(found.fields[0].value, "The BUDGETS are set.");
+  assert.equal(found.fields[0].lines, 1);
+});
+
+test("words of its own replace the built-in rule for one of the three fields that has one", () => {
+  const text = "Dana Whitlock: The budget is $50,000.\nOmar Vance: Finance has not approved any spend.";
+  assert.equal(run(text, { fields: ["Budget stated"] }).fields[0].value, "$50,000");
+  const own = run(text, { fields: ["Budget stated"], fieldWords: [["approved"]] }).fields[0];
+  assert.equal(own.value, "Finance has not approved any spend.");
+  const none = run(text, { fields: ["Budget stated"], fieldWords: [["discount"]] }).fields[0];
+  assert.deepEqual([none.needs, none.note], [true, Extract.OWN_NEEDS]);
+});
+
+test("with no words for any field, the fields are worked out exactly as before", () => {
+  const before = run(Sample.TRANSCRIPT, { sellers: Sample.SELLERS });
+  for (const fieldWords of [undefined, [], [[], [], [], [], [], []], "x", [null, 7]]) {
+    assert.deepEqual(run(Sample.TRANSCRIPT, { sellers: Sample.SELLERS, fieldWords }).fields, before.fields);
+  }
+});
+
+test("a field's word with pattern characters in it is matched as plain text and cannot hang the page", () => {
+  const started = Date.now();
+  const found = run("Dana Whitlock: We use a.a.a today. A" + "a".repeat(30000) + " " + "aa ".repeat(10000), { fields: ["One", "Two"], fieldWords: [["a.a.a", "a+a+a"], ["aa aa aa aa"]] });
+  assert.equal(found.fields[0].value, "We use a.a.a today.");
+  assert.ok(Date.now() - started < 4000);
+});
+
+test("hostile text in a matched line is the value as text, and nothing more", () => {
+  const line = '=HYPERLINK("https://evil.example","x") the budget is <img src=x onerror=alert(1)>.';
+  const found = run("Odette Farnsby: " + line, { fields: ["Money"], fieldWords: [["budget"]] });
+  assert.equal(found.fields[0].value, line);
+});
