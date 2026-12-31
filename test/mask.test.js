@@ -1,0 +1,343 @@
+// Tests for masking before AI mode sends: what is replaced, what is not,
+// that the request holds none of the real text, and that every
+// placeholder is put back in the notes afterwards. Every address and
+// number below is made up.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Mask = require("../mask.js");
+const Ai = require("../ai.js");
+const Notes = require("../notes.js");
+const Verify = require("../verify.js");
+const Report = require("../report.js");
+const Csv = require("../csv.js");
+const Transcript = require("../transcript.js");
+
+const one = (text, terms) => {
+  const state = Mask.newState(terms || []);
+  return { text: Mask.maskText(text, state), entries: state.entries };
+};
+
+// ---- Email addresses ----
+
+const emails = [
+  "odette@ostervane.example",
+  "odette.farnsby+rota@mail.ostervane.example",
+  "O_Farnsby99@ostervane-outfitters.example",
+  "a@b.example",
+  "kwame%it@ostervane.example",
+];
+for (const email of emails) {
+  test(`the email address ${email} is replaced, and nothing of it is left`, () => {
+    const made = one("Write to " + email + ", please.");
+    assert.equal(made.text, "Write to [EMAIL 1], please.");
+    assert.deepEqual(made.entries, [{ token: "[EMAIL 1]", kind: "email", original: email }]);
+  });
+}
+
+test("an email address at the end of a sentence loses its address and keeps the full stop", () => {
+  assert.equal(one("Send it to odette@ostervane.example.").text, "Send it to [EMAIL 1].");
+  assert.equal(one("(odette@ostervane.example)").text, "([EMAIL 1])");
+  assert.equal(one("<odette@ostervane.example>").text, "<[EMAIL 1]>");
+});
+
+for (const text of ["We pay 5 @ $10 each.", "Meet @ noon.", "user@localhost", "@handle said so", "a@b"]) {
+  test(`${JSON.stringify(text)} holds no email address, so nothing is replaced`, () => {
+    assert.equal(one(text).text, text);
+  });
+}
+
+// ---- Phone numbers ----
+
+const phones = ["555-0142", "555 0142", "(555) 010-0142", "+1 555 010 0142", "555.010.0142", "+44 20 5550 0142", "5550100142", "1-555-010-0142"];
+for (const phone of phones) {
+  test(`the phone number ${phone} is replaced, and nothing of it is left`, () => {
+    const made = one("Call me on " + phone + " tomorrow.");
+    assert.equal(made.text, "Call me on [PHONE 1] tomorrow.");
+    assert.equal(made.entries[0].original, phone);
+  });
+}
+
+const notPhones = [
+  "We run 14 depots and 85 seats.",
+  "The budget is $45,000 for 2027.",
+  "Their quote was $1250000 a year.",
+  "It is due on 2026-12-18.",
+  "It is due on 18.12.2026 or 12-18-2026.",
+  "At 00:12:34 she said 120 seats.",
+  "We have 1,200,000 records.",
+  "Growth was 12345678% last year.",
+  "Order A1234567 shipped.",
+  "Version 2.1 of plan 3.",
+  "Room 555 012.",
+];
+for (const text of notPhones) {
+  test(`${JSON.stringify(text)} holds no phone number, so nothing is replaced`, () => {
+    assert.equal(one(text).text, text);
+  });
+}
+
+test("a run of more than 15 digits is not a phone number", () => {
+  assert.equal(one("Card 1234 5678 9012 3456 7890.").text, "Card 1234 5678 9012 3456 7890.");
+});
+
+// ---- Listed words ----
+
+test("a listed word is replaced as a whole word, in any capitals, and keeps its own capitals for putting back", () => {
+  const made = one("Rosalind Achterberg signs. ROSALIND ACHTERBERG said so, and rosalind achterberg agreed.", ["Rosalind Achterberg"]);
+  assert.equal(made.text, "[WORD 1] signs. [WORD 2] said so, and [WORD 3] agreed.");
+  assert.deepEqual(made.entries.map((entry) => entry.original), ["Rosalind Achterberg", "ROSALIND ACHTERBERG", "rosalind achterberg"]);
+});
+
+test("a listed word is not replaced inside a longer word", () => {
+  assert.equal(one("Ann sent the annual plan to Joann and ann.", ["ann"]).text, "[WORD 1] sent the annual plan to Joann and [WORD 2].");
+  assert.equal(one("Dunmarrow2 and preDunmarrow, not Dunmarrow.", ["dunmarrow"]).text, "Dunmarrow2 and preDunmarrow, not [WORD 1].");
+});
+
+test("a listed word that overlaps an email address or another word leaves no piece behind", () => {
+  assert.equal(one("Mail odette@ostervane.example now.", ["ostervane"]).text, "Mail [EMAIL 1] now.");
+  assert.equal(one("Ask Odette Farnsby Lindqvist today.", ["Odette Farnsby", "Farnsby Lindqvist"]).text, "Ask [WORD 1] today.");
+  assert.equal(one("mail odette@ostervane.example", ["mail odette"]).entries[0].original, "mail odette@ostervane.example");
+});
+
+test("a listed word with marks in it is looked for as plain text", () => {
+  assert.equal(one("We use A+B Tools and O'Neil & Co. here.", ["a+b tools", "o'neil & co."]).text, "We use [WORD 1] and [WORD 2] here.");
+});
+
+test("text that already looks like a placeholder is replaced too, so it is put back exactly", () => {
+  const made = one("The form says [EMAIL 1] and [phone 22] here. Mail odette@ostervane.example.");
+  assert.equal(made.text, "The form says [WORD 1] and [WORD 2] here. Mail [EMAIL 1].");
+  assert.equal(Mask.restore(made.text, made.entries), "The form says [EMAIL 1] and [phone 22] here. Mail odette@ostervane.example.");
+});
+
+// ---- The list of extra words ----
+
+test("the list of extra words is read with commas or line breaks between them, and may be empty", () => {
+  assert.deepEqual(Mask.parseTerms(""), { ok: true, terms: [] });
+  assert.deepEqual(Mask.parseTerms(" Rosalind Achterberg ,dunmarrow\nOstervane  Outfitters,, "), { ok: true, terms: ["Rosalind Achterberg", "dunmarrow", "Ostervane Outfitters"] });
+  assert.deepEqual(Mask.parseTerms("Dunmarrow, dunmarrow, DUNMARROW"), { ok: true, terms: ["Dunmarrow"] });
+});
+
+for (const bad of ["(a+)+$", ".*", "x", "[a-z]+", "a{1,99}", "<script>", "=1+1", "y".repeat(61), Array.from({ length: 41 }, (_, i) => "word" + i).join(","), "a|b", "back\\slash"]) {
+  test(`the list of extra words ${JSON.stringify(bad.slice(0, 24))} is refused`, () => {
+    assert.deepEqual(Mask.parseTerms(bad), { ok: false, message: Mask.MESSAGES.terms });
+  });
+}
+
+test("a list that is not text is refused", () => {
+  for (const value of [null, undefined, 7, [], {}]) assert.equal(Mask.parseTerms(value).ok, false);
+});
+
+// ---- A whole request ----
+
+const TEXT = [
+  "Maren Solvik: Thanks, Odette. What is the best address for the proposal?",
+  "Odette Farnsby: Send it to odette.farnsby@ostervane.example, and copy Rosalind Achterberg on rosalind@ostervane.example.",
+  "Odette Farnsby: My mobile is 555-0142, or the desk on (555) 010-0199. Dunmarrow quoted us $38,000.",
+  "Maren Solvik: I'll send the proposal to odette.farnsby@ostervane.example by Friday.",
+].join("\n");
+const turns = () => Ai.turnFields(Transcript.parse(TEXT).turns, []);
+const input = () => ({ callDate: "2026-12-15", sellers: ["Maren Solvik"], crmFields: ["Next step", "Dunmarrow price"] });
+const TERMS = ["Rosalind Achterberg", "Dunmarrow", "Odette Farnsby"];
+const SECRETS = ["odette.farnsby@ostervane.example", "rosalind@ostervane.example", "555-0142", "(555) 010-0199", "010-0199", "Rosalind", "Achterberg", "Dunmarrow", "Odette Farnsby", "ostervane"];
+
+test("a masked request replaces 2 email addresses, 2 phone numbers and 3 listed words, and counts them", () => {
+  const made = Mask.apply(turns(), input(), TERMS);
+  assert.equal(made.ok, true);
+  assert.deepEqual(made.counts, { email: 2, phone: 2, word: 3 });
+  assert.equal(Mask.summary(made.counts), "2 email addresses, 2 phone numbers and 3 listed words or phrases");
+  assert.deepEqual(made.turns.map((turn) => turn.text), [
+    "Thanks, Odette. What is the best address for the proposal?",
+    "Send it to [EMAIL 1], and copy [WORD 2] on [EMAIL 2].",
+    "My mobile is [PHONE 1], or the desk on [PHONE 2]. [WORD 3] quoted us $38,000.",
+    "I'll send the proposal to [EMAIL 1] by Friday.",
+  ]);
+  assert.deepEqual(made.turns.map((turn) => turn.speaker), ["Maren Solvik", "[WORD 1]", "[WORD 1]", "Maren Solvik"]);
+  assert.deepEqual(made.input, { callDate: "2026-12-15", sellers: ["Maren Solvik"], crmFields: ["Next step", "[WORD 3] price"] });
+});
+
+test("the same text gets the same placeholder everywhere it appears", () => {
+  const made = Mask.apply(turns(), input(), TERMS);
+  assert.equal(made.entries.length, 7);
+  assert.equal(new Set(made.entries.map((entry) => entry.token)).size, 7);
+  assert.equal(new Set(made.entries.map((entry) => entry.kind + entry.original)).size, 7);
+});
+
+for (const provider of ["anthropic", "openai"]) {
+  test(`the masked request body for ${provider} holds none of the real addresses, numbers or listed words`, () => {
+    const made = Mask.apply(turns(), input(), TERMS);
+    const body = Ai.buildBody(provider, "some-model", made.input, made.turns);
+    SECRETS.forEach((secret) => assert.ok(!body.toLowerCase().includes(secret.toLowerCase()), secret));
+    assert.ok(body.includes("[EMAIL 1]"));
+    // The unmasked body holds every one of them, so the check above means something.
+    const plain = Ai.buildBody(provider, "some-model", input(), turns());
+    SECRETS.forEach((secret) => assert.ok(plain.toLowerCase().includes(secret.toLowerCase()), secret));
+  });
+}
+
+test("masking changes nothing but the text: turn numbers, timestamps, the call date and the instructions stay as they were", () => {
+  const before = turns();
+  const made = Mask.apply(before, input(), TERMS);
+  assert.deepEqual(made.turns.map((turn) => [turn.n, turn.time]), before.map((turn) => [turn.n, turn.time]));
+  const body = JSON.parse(Ai.buildBody("anthropic", "some-model", made.input, made.turns));
+  assert.equal(body.system, Ai.SYSTEM);
+  assert.deepEqual(body.output_config.format.schema, Ai.SCHEMA);
+  assert.match(body.messages[0].content, /The date of the call, as set by the user: 2026-12-15/);
+});
+
+test("masking does not change what it was given", () => {
+  const before = turns();
+  const copy = JSON.parse(JSON.stringify(before));
+  const given = input();
+  Mask.apply(before, given, TERMS);
+  assert.deepEqual(before, copy);
+  assert.deepEqual(given, input());
+});
+
+test("a transcript with nothing to mask is sent exactly as it would be with masking off", () => {
+  const plainTurns = Ai.turnFields(Transcript.parse("Dana Whitlock: I'll send the deck by Friday.\nOmar Vance: Thank you.").turns, []);
+  const given = { callDate: "2026-12-15", sellers: ["Dana Whitlock"], crmFields: ["Next step"] };
+  const made = Mask.apply(plainTurns, given, []);
+  assert.deepEqual(made.counts, { email: 0, phone: 0, word: 0 });
+  assert.equal(Ai.buildBody("anthropic", "some-model", made.input, made.turns), Ai.buildBody("anthropic", "some-model", given, plainTurns));
+});
+
+test("names in running text are not detected, and the module says so in plain words", () => {
+  const made = Mask.apply(turns(), input(), []);
+  assert.ok(made.turns[1].text.includes("Rosalind Achterberg"));
+  assert.ok(made.turns[0].text.includes("Odette"));
+  assert.match(Mask.NAMES_NOTE, /^Names in running text are not detected\./);
+  assert.match(Mask.NAMES_NOTE, /is sent as it stands unless you list it/);
+});
+
+test("more than 500 different things to replace stops the request instead of sending some of them unmasked", () => {
+  const many = [{ n: 1, speaker: "Dana Whitlock", time: "", text: Array.from({ length: 501 }, (_, i) => "p" + i + "@ostervane.example").join(" ") }];
+  assert.deepEqual(Mask.apply(many, input(), []), { ok: false, message: Mask.MESSAGES.many });
+  const few = [{ n: 1, speaker: "Dana Whitlock", time: "", text: Array.from({ length: 500 }, (_, i) => "p" + i + "@ostervane.example").join(" ") }];
+  assert.equal(Mask.apply(few, { callDate: "", sellers: [], crmFields: [] }, []).ok, true);
+});
+
+test("a long line of text that only looks like addresses and numbers is read without hanging", () => {
+  const started = Date.now();
+  const text = "a".repeat(40000) + "@ " + "1 ".repeat(20000) + "x@".repeat(10000) + "(".repeat(5000) + "5".repeat(30000) + " " + ".-".repeat(10000);
+  Mask.apply([{ n: 1, speaker: "", time: "", text }], input(), ["aa aa", "1 1", "x@x"]);
+  assert.ok(Date.now() - started < 4000);
+});
+
+test("odd input is handled without a fault", () => {
+  assert.deepEqual(Mask.apply(null, null, null), { ok: true, turns: [], input: { callDate: "", sellers: [], crmFields: [] }, entries: [], counts: { email: 0, phone: 0, word: 0 } });
+  assert.equal(Mask.maskText(null, Mask.newState()), "");
+  assert.equal(Mask.maskText(42, Mask.newState()), "42");
+});
+
+// ---- Putting the real text back ----
+
+test("every placeholder in every text of a nested value is put back, in any capitals", () => {
+  const made = Mask.apply(turns(), input(), TERMS);
+  const value = { a: "Mail [EMAIL 1] or [email 2].", list: [{ deep: ["Call [PHONE 1]", 7, null, true] }], n: 3 };
+  assert.deepEqual(Mask.restore(value, made.entries), {
+    a: "Mail odette.farnsby@ostervane.example or rosalind@ostervane.example.",
+    list: [{ deep: ["Call 555-0142", 7, null, true] }],
+    n: 3,
+  });
+  // The value handed in is left as it was.
+  assert.equal(value.a, "Mail [EMAIL 1] or [email 2].");
+});
+
+test("a placeholder that was never handed out is left as it is", () => {
+  const made = Mask.apply(turns(), input(), TERMS);
+  assert.equal(Mask.restore("See [EMAIL 9], [PHONE 0], [WORD 99] and [OTHER 1].", made.entries), "See [EMAIL 9], [PHONE 0], [WORD 99] and [OTHER 1].");
+  assert.equal(Mask.restore("[EMAIL 1]", []), "[EMAIL 1]");
+  assert.equal(Mask.restore("[EMAIL 1]", null), "[EMAIL 1]");
+});
+
+test("what is put back is not read again, so text cannot make the page expand it twice", () => {
+  const entries = [
+    { token: "[WORD 1]", kind: "word", original: "[EMAIL 1]" },
+    { token: "[EMAIL 1]", kind: "email", original: "odette@ostervane.example" },
+  ];
+  assert.equal(Mask.restore("[WORD 1] and [EMAIL 1]", entries), "[EMAIL 1] and odette@ostervane.example");
+});
+
+test("putting text back cannot reach the prototype of an object", () => {
+  const hostile = JSON.parse('{"__proto__": {"polluted": "[EMAIL 1]"}, "ok": "[EMAIL 1]"}');
+  const back = Mask.restore(hostile, [{ token: "[EMAIL 1]", kind: "email", original: "x@y.example" }]);
+  assert.equal(back.ok, "x@y.example");
+  assert.equal(back.polluted, undefined);
+  assert.equal({}.polluted, undefined);
+});
+
+test("masking and then putting back gives the turns as they were", () => {
+  const before = turns();
+  const made = Mask.apply(before, input(), TERMS);
+  assert.deepEqual(Mask.restore(made.turns, made.entries), before);
+  assert.deepEqual(Mask.restore(made.input, made.entries), input());
+});
+
+// ---- With the notes ----
+
+// A stand-in reply, written the way a model would write it from the masked turns.
+const reply = () => ({
+  summary: "[WORD 1] asked for the proposal at [EMAIL 1]. [WORD 3] is the rival.",
+  steps: [
+    { step: "Send the proposal to [EMAIL 1]", owner: "Maren Solvik", due: "2026-12-18", quote: "I'll send the proposal to [EMAIL 1] by Friday." },
+    { step: "Call the desk", owner: "Maren Solvik", due: "", quote: "I will call you on [PHONE 7] next week." },
+  ],
+  objections: [],
+  people: [{ name: "[WORD 2]", role: "copied on the proposal" }],
+  numbers: [{ label: "Rival quote", value: "$38,000", quote: "[WORD 3] quoted us $38,000." }],
+  fields: [{ field: "[WORD 3] price", value: "$38,000", quote: "[WORD 3] quoted us $38,000." }],
+  questions: ["Is [PHONE 1] the best number?"],
+});
+
+function maskedNotes() {
+  const made = Mask.apply(turns(), input(), TERMS);
+  const notes = Notes.fromAi({ title: "A call", callDate: "2026-12-15", sellers: ["Maren Solvik"] }, reply(), made.turns, Verify, made.input.crmFields);
+  return { made, notes, shown: Mask.restore(notes, made.entries) };
+}
+
+test("quotes a model copied from the masked turns are found, and the notes then show the real text", () => {
+  const { notes, shown } = maskedNotes();
+  assert.deepEqual(notes.checked, { passed: 4, failed: 1 });
+  const section = (id) => shown.sections.find((part) => part.id === id);
+  assert.equal(section("steps").items[0].quote, "I'll send the proposal to odette.farnsby@ostervane.example by Friday.");
+  assert.equal(section("steps").items[0].text, "Send the proposal to odette.farnsby@ostervane.example");
+  assert.equal(section("summary").items[0].text, "Odette Farnsby asked for the proposal at odette.farnsby@ostervane.example. Dunmarrow is the rival.");
+  assert.equal(section("people").items[0].text, "Rosalind Achterberg, copied on the proposal");
+  assert.equal(section("numbers").items[0].where, "Odette Farnsby, turn 3");
+  assert.deepEqual(section("fields").table.map((row) => [row.field, row.value, row.quote, row.speaker]), [
+    ["Next step", "", "", ""],
+    ["Dunmarrow price", "$38,000", "Dunmarrow quoted us $38,000.", "Odette Farnsby"],
+  ]);
+  assert.equal(section("questions").items[0].text, "Is 555-0142 the best number?");
+});
+
+test("a quote with a placeholder the model made up is still shown apart, with the placeholder left as written", () => {
+  const { shown } = maskedNotes();
+  assert.deepEqual(shown.unverified.items.map((item) => [item.label, item.quote, item.reason]), [["Next step", "I will call you on [PHONE 7] next week.", Verify.REASONS.missing]]);
+});
+
+test("a model that writes the real address, which it was never sent, fails the check", () => {
+  const made = Mask.apply(turns(), input(), TERMS);
+  const guess = reply();
+  guess.steps = [{ step: "Send it", owner: "", due: "", quote: "I'll send the proposal to odette.farnsby@ostervane.example by Friday." }];
+  const notes = Notes.fromAi({ title: "", callDate: "", sellers: [] }, guess, made.turns, Verify, made.input.crmFields);
+  assert.equal(notes.sections.find((part) => part.id === "steps").items.length, 0);
+  assert.equal(notes.unverified.items[0].label, "Next step");
+});
+
+test("the Markdown and the CSV of masked notes hold the real text, with an email address that cannot become a link", () => {
+  const { shown } = maskedNotes();
+  const markdown = Report.buildMarkdown(shown);
+  assert.match(markdown, /I'll send the proposal to odette\.farnsby@<!-- -->ostervane\.example by Friday\./);
+  assert.doesNotMatch(markdown, /\[EMAIL 1\]|\\\[EMAIL 1\\\]|@[A-Za-z0-9]/);
+  const csv = Csv.build(shown);
+  assert.match(csv, /Field update,Dunmarrow price,"\$38,000",,,"Dunmarrow quoted us \$38,000\.",Odette Farnsby/);
+  assert.doesNotMatch(csv, /\[WORD|\[EMAIL/);
+});
+
+test("a formula hidden behind a placeholder is still neutralized in the CSV once it is put back", () => {
+  const state = Mask.newState(["=cmd"]);
+  const sent = Mask.maskText("=cmd", state);
+  assert.equal(sent, "[WORD 1]");
+  assert.equal(Csv.serialize([[Mask.restore(sent, state.entries)]]), "'=cmd");
+});
