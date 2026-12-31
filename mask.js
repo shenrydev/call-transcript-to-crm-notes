@@ -30,13 +30,23 @@
     many: "There are more than " + LIMITS.entries + " different things to replace in these turns, which is more than one request may hold. Leave out some turns.",
   };
 
-  // An address such as name@host.example. Letters without accents only.
-  var EMAIL = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+/g;
-  // A run of digits with the marks a phone number is written with. What
-  // it finds is then counted: 7 to 15 digits make a phone number.
-  var PHONE = /(?<![\p{L}\p{N}@$\u20ac\u00a3.,])\+?\(?\d[\d ().\-]{5,22}\d(?![\p{L}\p{N}%])/gu;
-  // A day written with dashes or dots, such as 2026-12-18. Not a phone number.
-  var DAY = /^\d{1,4}[-.]\d{1,2}[-.]\d{1,4}$/;
+  // An address such as name@host.example, found in two steps so that a
+  // long line costs no more than its length: a run of the characters the
+  // part before the "@" is written with, of any length, and then, right
+  // after it, the "@" and a host with at least one dot. Letters and digits
+  // of any script count, with their accents, and so do the invisible
+  // characters that can sit inside a word.
+  var LOCAL = /[\p{L}\p{N}\p{M}._%+\-\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/gu;
+  var HOST = /@[\p{L}\p{N}\p{M}\-\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+(?:\.[\p{L}\p{N}\p{M}\-\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+)+/uy;
+  // The marks a phone number is written with: spaces, brackets, dots,
+  // slashes, a plus sign, and a hyphen or any of the dashes.
+  var PHONE_RUN = /[\d ()./+\-\u2010-\u2015\u2212]+/g;
+  // What may not stand right before a phone number, and right after it.
+  var NOT_BEFORE = /[\p{L}\p{N}@$\u20ac\u00a3.,]$/u;
+  var NOT_AFTER = /^[\p{L}\p{N}%]/u;
+  // A day written with a four-digit year first or last, such as
+  // 2026-12-18, 18.12.2026 or 12/18/2026. Not a phone number.
+  var DAY = /^(\d{1,4})[./\-\u2010-\u2015\u2212](\d{1,2})[./\-\u2010-\u2015\u2212](\d{1,4})$/;
   // Text that already looks like one of the placeholders below.
   var TOKEN = /\[(EMAIL|PHONE|WORD) (\d{1,4})\]/gi;
 
@@ -44,21 +54,55 @@
     return value !== null && typeof value === "object" && !Array.isArray(value);
   }
 
-  // Small letters, with the length of the text kept, so a place found in
-  // the result is the same place in the text.
-  function lower(text) {
-    return text.replace(/\p{Lu}/gu, function (letter) {
-      var small = letter.toLowerCase();
-      return small.length === letter.length ? small : letter;
-    });
+  // ---- One form for a word however it is typed ----------------------------
+
+  // Apostrophes and dashes each have many characters. extract.js reads
+  // the first four apostrophes below as one for the word lists; the same
+  // is done here, with a few more.
+  var APOSTROPHES = /[\u2018\u2019\u201a\u201b\u2032\u2035\u02b9\u02bb\u02bc\u02bd\u0060\u00b4\uff07]/g;
+  var HYPHENS = /[\u2010-\u2015\u2212\u2043\ufe58\ufe63\uff0d]/g;
+  var INVISIBLE = /[\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+  // One letter with the accents written after it, or accents alone.
+  var CLUSTER = /[^\p{M}]\p{M}*|\p{M}+/gu;
+
+  function foldPiece(piece) {
+    return piece.replace(APOSTROPHES, "'").replace(HYPHENS, "-").replace(INVISIBLE, "").normalize("NFKD").toLowerCase().replace(/\u03c2/g, "\u03c3");
+  }
+
+  // `text` in the form listed words are compared in: small letters, one
+  // apostrophe, one hyphen, accents written apart from their letters, and
+  // nothing invisible. `from[i]` and `to[i]` say which characters of
+  // `text` character i of the result stands for, so a place found in the
+  // result can be replaced in the text as it was typed.
+  function fold(text) {
+    var out = "";
+    var from = [];
+    var to = [];
+    var match;
+    CLUSTER.lastIndex = 0;
+    while ((match = CLUSTER.exec(text)) !== null) {
+      var piece = match[0];
+      var code = piece.length === 1 ? piece.charCodeAt(0) : -1;
+      var folded = code >= 0x20 && code < 0x7f && code !== 0x60 ? (code >= 0x41 && code <= 0x5a ? String.fromCharCode(code + 32) : piece) : foldPiece(piece);
+      for (var i = 0; i < folded.length; i++) {
+        from.push(match.index);
+        to.push(match.index + piece.length);
+      }
+      out += folded;
+    }
+    return { text: out, from: from, to: to };
+  }
+
+  function folded(text) {
+    return fold(text).text;
   }
 
   function cleanTerm(value) {
     if (typeof value !== "string") return null;
-    var text = value.replace(/\s+/g, " ").trim();
+    var text = value.replace(APOSTROPHES, "'").replace(HYPHENS, "-").replace(INVISIBLE, "").normalize("NFC").replace(/\s+/g, " ").trim();
     if (text.length < 2 || text.length > LIMITS.term) return null;
     // Letters, digits and a few marks. Each is only ever looked for as plain text.
-    return /^[\p{L}\p{N}][\p{L}\p{N} &+.'\/@_-]*$/u.test(text) ? text : null;
+    return /^[\p{L}\p{N}][\p{L}\p{N}\p{M} &+.'\/@_-]*$/u.test(text) ? text : null;
   }
 
   // Reads the typed list of extra words: words or short phrases with
@@ -81,8 +125,8 @@
     for (var i = 0; i < parts.length; i++) {
       var term = cleanTerm(parts[i]);
       if (term === null) return bad;
-      if (seen.indexOf(lower(term)) !== -1) continue;
-      seen.push(lower(term));
+      if (seen.indexOf(folded(term)) !== -1) continue;
+      seen.push(folded(term));
       terms.push(term);
     }
     return { ok: true, terms: terms };
@@ -90,6 +134,129 @@
 
   function digits(text) {
     return text.replace(/\D/g, "").length;
+  }
+
+  // ---- Phone numbers --------------------------------------------------------
+
+  // True for a day with a real month and day beside a four-digit year.
+  function isDay(text) {
+    var parts = DAY.exec(text);
+    if (parts === null) return false;
+    var year = parts[1].length === 4 ? parts[1] : parts[3].length === 4 ? parts[3] : "";
+    if (year === "" || Number(year) < 1900 || Number(year) > 2099) return false;
+    var first = Number(parts[1].length === 4 ? parts[2] : parts[1]);
+    var second = Number(parts[1].length === 4 ? parts[3] : parts[2]);
+    if ((parts[1].length === 4 ? parts[3] : parts[1]).length > 2) return false;
+    if (first < 1 || second < 1 || first > 31 || second > 31) return false;
+    return first <= 12 || second <= 12;
+  }
+
+  // 7 to 15 digits make a phone number, unless they are a day.
+  function isPhone(text) {
+    var count = digits(text);
+    return count >= 7 && count <= 15 && !isDay(text);
+  }
+
+  // Each group of digits in text[from, to) as { from, to, plus, open }:
+  // `from` takes in a "(" or a "+" written right before the digits.
+  function digitGroups(text, from, to) {
+    var groups = [];
+    var at = from;
+    while (at < to) {
+      var code = text.charCodeAt(at);
+      if (code < 48 || code > 57) {
+        at++;
+        continue;
+      }
+      var end = at;
+      while (end < to && text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57) end++;
+      var start = at;
+      var open = start > from && text[start - 1] === "(";
+      if (open) start--;
+      var plus = start > from && text[start - 1] === "+";
+      if (plus) start--;
+      groups.push({ digits: at, from: start, to: end, plus: plus, open: open });
+      at = end;
+    }
+    return groups;
+  }
+
+  // The phone numbers among groups[a..b] of one run, added to `found`.
+  // A run of up to 15 digits is one number. A longer run is several things
+  // written side by side, so it is taken apart at its spaces: each part
+  // that is a number on its own is replaced, a day is stepped over, and
+  // what lies between those is counted again.
+  function phonesIn(text, groups, a, b, found) {
+    function piece(i, j) {
+      return text.slice(groups[i].from, groups[j].to);
+    }
+    function add(i, j) {
+      found.push({ from: groups[i].from, to: groups[j].to, kind: "phone" });
+    }
+    var whole = piece(a, b);
+    if (digits(whole) <= 15) {
+      if (isPhone(whole)) add(a, b);
+      return;
+    }
+    // The parts with white space between them, as [first group, last group].
+    var parts = [];
+    for (var i = a; i <= b; i++) {
+      if (i > a && !/\s/.test(text.slice(groups[i - 1].to, groups[i].from))) parts[parts.length - 1][1] = i;
+      else parts.push([i, i]);
+    }
+    var stretch = [];
+    function close() {
+      if (stretch.length === 0) return;
+      var first = stretch[0][0];
+      var last = stretch[stretch.length - 1][1];
+      if (digits(piece(first, last)) <= 15) {
+        if (isPhone(piece(first, last))) add(first, last);
+      } else {
+        // Still too long: a part that opens with a bracket starts a new
+        // number once the one before it is long enough to be one.
+        var start = 0;
+        for (var k = 1; k <= stretch.length; k++) {
+          if (k < stretch.length && !(groups[stretch[k][0]].open && digits(piece(stretch[start][0], stretch[k - 1][1])) >= 7)) continue;
+          if (isPhone(piece(stretch[start][0], stretch[k - 1][1]))) add(stretch[start][0], stretch[k - 1][1]);
+          start = k;
+        }
+      }
+      stretch = [];
+    }
+    parts.forEach(function (part) {
+      var words = piece(part[0], part[1]);
+      if (isPhone(words)) {
+        close();
+        add(part[0], part[1]);
+      } else if (isDay(words)) close();
+      else stretch.push(part);
+    });
+    close();
+  }
+
+  function phones(text, found) {
+    var match;
+    PHONE_RUN.lastIndex = 0;
+    while ((match = PHONE_RUN.exec(text)) !== null) {
+      var groups = digitGroups(text, match.index, match.index + match[0].length);
+      if (groups.length === 0) continue;
+      // A number cannot end right before a letter, a digit of another script or a percent sign.
+      var end = groups.length - 1;
+      if (NOT_AFTER.test(text.slice(groups[end].to, groups[end].to + 2))) end--;
+      var a = 0;
+      while (a <= end) {
+        // Nor can it start right after a letter, a currency sign, a dot or a comma.
+        if (NOT_BEFORE.test(text.slice(Math.max(0, groups[a].digits - 2), groups[a].digits))) {
+          a++;
+          continue;
+        }
+        var b = a;
+        // A plus sign starts a new number.
+        while (b < end && !groups[b + 1].plus) b++;
+        phonesIn(text, groups, a, b, found);
+        a = b + 1;
+      }
+    }
   }
 
   // Every piece of `text` to replace, as { from, to, kind }, in order,
@@ -100,25 +267,29 @@
     var match;
     TOKEN.lastIndex = 0;
     while ((match = TOKEN.exec(text)) !== null) found.push({ from: match.index, to: match.index + match[0].length, kind: "word" });
-    EMAIL.lastIndex = 0;
-    while ((match = EMAIL.exec(text)) !== null) found.push({ from: match.index, to: match.index + match[0].length, kind: "email" });
-    PHONE.lastIndex = 0;
-    while ((match = PHONE.exec(text)) !== null) {
-      var count = digits(match[0]);
-      if (count < 7 || count > 15 || DAY.test(match[0])) continue;
-      found.push({ from: match.index, to: match.index + match[0].length, kind: "phone" });
+    LOCAL.lastIndex = 0;
+    while ((match = LOCAL.exec(text)) !== null) {
+      HOST.lastIndex = match.index + match[0].length;
+      var host = HOST.exec(text);
+      if (host === null) continue;
+      found.push({ from: match.index, to: host.index + host[0].length, kind: "email" });
+      LOCAL.lastIndex = host.index + host[0].length;
     }
-    var small = lower(text);
-    terms.forEach(function (term) {
-      var needle = lower(term);
-      var at = small.indexOf(needle);
-      while (at !== -1) {
-        var end = at + needle.length;
-        // Whole words only: "ann" is not replaced inside "annual".
-        if (!/[\p{L}\p{N}]$/u.test(small.slice(Math.max(0, at - 2), at)) && !/^[\p{L}\p{N}\p{M}]/u.test(small.slice(end, end + 2))) found.push({ from: at, to: end, kind: "word" });
-        at = small.indexOf(needle, at + 1);
-      }
-    });
+    phones(text, found);
+    if (terms.length > 0) {
+      var small = fold(text);
+      terms.forEach(function (term) {
+        var needle = folded(term);
+        if (needle === "") return;
+        var at = small.text.indexOf(needle);
+        while (at !== -1) {
+          var end = at + needle.length;
+          // Whole words only: "ann" is not replaced inside "annual".
+          if (!/[\p{L}\p{N}\p{M}]$/u.test(small.text.slice(Math.max(0, at - 2), at)) && !/^[\p{L}\p{N}\p{M}]/u.test(small.text.slice(end, end + 2))) found.push({ from: small.from[at], to: small.to[end - 1], kind: "word" });
+          at = small.text.indexOf(needle, at + 1);
+        }
+      });
+    }
     found.sort(function (a, b) {
       return a.from - b.from || b.to - a.to;
     });
@@ -160,6 +331,76 @@
       at = span.to;
     });
     return out + text.slice(at);
+  }
+
+  // ---- Text that a cap cut short ------------------------------------------
+
+  var PHONE_MARK = /[\d ()./+\-\u2010-\u2015\u2212]/;
+
+  // `text` ends where a cap cut it, so its end may be the start of
+  // something that would have been replaced had it been whole. This
+  // returns the text without that end: the last word, which may be
+  // unfinished, then any digits and phone marks left at the end, then any
+  // words that begin a listed phrase, again and again until nothing of
+  // the kind is left. What is taken off is not sent.
+  function trimCut(value, terms) {
+    var out = String(value === null || value === undefined ? "" : value);
+    var list = Array.isArray(terms) ? terms : [];
+    var needles = list.map(folded);
+    var end = out.length;
+    while (end > 0 && /\s/.test(out[end - 1])) end--;
+    while (end > 0 && !/\s/.test(out[end - 1])) end--;
+    for (;;) {
+      while (end > 0 && /\s/.test(out[end - 1])) end--;
+      var before = end;
+      // Digits and the marks a phone number is written with.
+      var run = end;
+      var hasDigit = false;
+      while (run > 0 && PHONE_MARK.test(out[run - 1])) {
+        run--;
+        if (out.charCodeAt(run) >= 48 && out.charCodeAt(run) <= 57) hasDigit = true;
+      }
+      if (hasDigit) end = run;
+      else {
+        // Whole words that are the first words of a listed phrase.
+        var start = Math.max(0, end - 8 * LIMITS.term);
+        var tail = fold(out.slice(start, end));
+        for (var i = 0; i < needles.length; i++) {
+          var needle = needles[i];
+          for (var k = Math.min(needle.length - 1, tail.text.length); k >= 1; k--) {
+            if (needle[k] !== " " || !tail.text.endsWith(needle.slice(0, k))) continue;
+            var at = tail.text.length - k;
+            if (/[\p{L}\p{N}\p{M}]$/u.test(tail.text.slice(Math.max(0, at - 2), at))) continue;
+            end = Math.min(end, start + tail.from[at]);
+            break;
+          }
+        }
+      }
+      if (end === before) break;
+    }
+    return out.slice(0, end);
+  }
+
+  // The turns with the end of each cut one trimmed. `cut` is a list of
+  // the numbers of turns whose text was cut short by a cap. A turn with
+  // nothing left is left out. Returns { turns, trimmed }, where `trimmed`
+  // is how many characters were taken off. This runs before apply, so
+  // what apply masks holds no unfinished end.
+  function trimTurns(turns, terms, cut) {
+    var numbers = Array.isArray(cut) ? cut : [];
+    var trimmed = 0;
+    var out = [];
+    (Array.isArray(turns) ? turns : []).forEach(function (turn) {
+      if (numbers.indexOf(turn.n) === -1) {
+        out.push(turn);
+        return;
+      }
+      var text = String(turn.text === null || turn.text === undefined ? "" : turn.text);
+      var kept = trimCut(text, terms);
+      trimmed += text.length - kept.length;
+      if (kept !== "") out.push({ n: turn.n, speaker: turn.speaker, time: turn.time, text: kept });
+    });
+    return { turns: out, trimmed: trimmed };
   }
 
   // Masks everything one request would hold that came from the page: the
@@ -231,6 +472,9 @@
     parseTerms: parseTerms,
     spans: spans,
     maskText: maskText,
+    trimCut: trimCut,
+    trimTurns: trimTurns,
+    fold: fold,
     newState: newState,
     apply: apply,
     restore: restore,

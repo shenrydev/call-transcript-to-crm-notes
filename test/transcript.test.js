@@ -341,3 +341,46 @@ test("where() names the speaker and the time, or the turn number when there is n
   assert.equal(Transcript.where({ n: 3, speaker: "Dana Whitlock", time: "", text: "" }), "Dana Whitlock, turn 3");
   assert.equal(Transcript.where({ n: 3, speaker: "", time: "", text: "" }), "Unknown speaker, turn 3");
 });
+
+// ---- Names over the cap, and characters with no width ----
+
+test("a voice tag longer than the speaker cap is not kept in part, so no cut name is ever shown or sent", () => {
+  const long = "Jane Doe of the Secret Corporation Buying Team jane.doe@secretcorp.example";
+  assert.ok(long.length > Transcript.LIMITS.speaker && long.length <= 80);
+  const parsed = Transcript.parse(lines("WEBVTT", "", "00:00:01.000 --> 00:00:02.000", "<v " + long + ">Hello.</v>"));
+  assert.deepEqual(parsed.turns, [{ speaker: "", time: "00:00:01", text: "Hello.", n: 1 }]);
+  assert.deepEqual(parsed.speakers, []);
+  assert.doesNotMatch(JSON.stringify(parsed), /secretcorp|Jane/);
+});
+
+test("a voice tag of exactly the speaker cap is kept whole", () => {
+  const name = "N".repeat(Transcript.LIMITS.speaker);
+  const parsed = Transcript.parse(lines("WEBVTT", "", "00:00:01.000 --> 00:00:02.000", "<v " + name + ">Hello.</v>"));
+  assert.equal(parsed.turns[0].speaker, name);
+});
+
+test("a name before a colon that is longer than the speaker cap is read as text, whole, and not as a cut name", () => {
+  const long = "Bartholomew-Maximilian Featherstonehaugh-Cholmondeley Wolfeschlegelsteinhausen Falcon";
+  assert.ok(long.length > Transcript.LIMITS.speaker);
+  const parsed = Transcript.parse(lines("Dana Whitlock: Hello.", long + ": Hi there."));
+  assert.deepEqual(parsed.turns, [{ speaker: "Dana Whitlock", time: "", text: "Hello. " + long + ": Hi there.", n: 1 }]);
+  const cue = Transcript.parse(lines("1", "00:00:01,000 --> 00:00:02,000", long + ": Hi there."));
+  assert.deepEqual(cue.turns, [{ speaker: "", time: "00:00:01", text: long + ": Hi there.", n: 1 }]);
+});
+
+test("no speaker name is ever a cut one: every name read is in the text whole", () => {
+  const words = ["Dana", "Whitlock-Featherstonehaugh", "Wolfeschlegelsteinhausenbergerdorff", "Maximilian", "Cholmondeley"];
+  for (let a = 0; a < words.length; a++)
+    for (let b = 0; b < words.length; b++)
+      for (let c = 0; c < words.length; c++) {
+        const name = [words[a], words[b], words[c], words[(a + b + c) % words.length]].join(" ");
+        const parsed = Transcript.parse(name + ": Hello.");
+        const speaker = parsed.turns[0].speaker;
+        assert.ok(speaker === "" ? name.length > Transcript.LIMITS.speaker : speaker === name, name);
+      }
+});
+
+test("characters with no width inside a word are taken out, so the word is read as it looks", () => {
+  const parsed = Transcript.parse("Dana Whitlock: Ask Dun\u200bmar\u200drow and Dun\u2060mar\ufeffrow, then Dun\u200cmarrow.");
+  assert.equal(parsed.turns[0].text, "Ask Dunmarrow and Dunmarrow, then Dunmarrow.");
+});

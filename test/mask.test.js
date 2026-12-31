@@ -341,3 +341,215 @@ test("a formula hidden behind a placeholder is still neutralized in the CSV once
   assert.equal(sent, "[WORD 1]");
   assert.equal(Csv.serialize([[Mask.restore(sent, state.entries)]]), "'=cmd");
 });
+
+// ---- Numbers side by side ----
+
+const sideBySide = [
+  ["call 415-555-0134 415-555-0199", "call [PHONE 1] [PHONE 2]"],
+  ["Call 415-555-0134 2026-12-18", "Call [PHONE 1] 2026-12-18"],
+  ["Try 415-555-0134 415-555-0199 415-555-0177 today.", "Try [PHONE 1] [PHONE 2] [PHONE 3] today."],
+  ["Desk (415) 555 0134 (415) 555 0199.", "Desk [PHONE 1] [PHONE 2]."],
+  ["Use +1 415 555 0134 +1 415 555 0199 now", "Use [PHONE 1] [PHONE 2] now"],
+  ["On 555 0142 415-555-0134 415-555-0199.", "On [PHONE 1] [PHONE 2] [PHONE 3]."],
+  ["Dial 415-555-0134 2026-12-18 415-555-0199", "Dial [PHONE 1] 2026-12-18 [PHONE 2]"],
+  ["Ring 4155550134 4155550199", "Ring [PHONE 1] [PHONE 2]"],
+];
+for (const [text, masked] of sideBySide) {
+  test(`in ${JSON.stringify(text)} every phone number is replaced, though they stand side by side`, () => {
+    const made = one(text);
+    assert.equal(made.text, masked);
+    assert.doesNotMatch(made.text, /0134|0199|0177|0142/);
+  });
+}
+
+test("a long run of digits in groups too short to be a number each is still left alone", () => {
+  assert.equal(one("Card 1234 5678 9012 3456 7890.").text, "Card 1234 5678 9012 3456 7890.");
+  assert.equal(one("Counts 12 34 56 78 90 12 34 56 78 here.").text, "Counts 12 34 56 78 90 12 34 56 78 here.");
+});
+
+// ---- Listed words written with other characters ----
+
+const NBH = "\u2011";
+const variants = [
+  ["a curly apostrophe", "O'Brien", "Ask O\u2019Brien today.", "O\u2019Brien"],
+  ["a left curly apostrophe", "O'Brien", "Ask O\u2018Brien today.", "O\u2018Brien"],
+  ["a modifier apostrophe", "O'Brien", "Ask O\u02bcBrien today.", "O\u02bcBrien"],
+  ["a listed curly apostrophe and a plain one in the text", "O\u2019Brien", "Ask O'Brien today.", "O'Brien"],
+  ["a composed letter listed and a decomposed one in the text", "Jos\u00e9", "Ask Jose\u0301 today.", "Jose\u0301"],
+  ["a decomposed letter listed and a composed one in the text", "Jose\u0301", "Ask Jos\u00e9 today.", "Jos\u00e9"],
+  ["a non-breaking hyphen", "Coca-Cola", "Ask Coca" + NBH + "Cola today.", "Coca" + NBH + "Cola"],
+  ["an en dash", "Coca-Cola", "Ask Coca\u2013Cola today.", "Coca\u2013Cola"],
+  ["an em dash", "Coca-Cola", "Ask Coca\u2014Cola today.", "Coca\u2014Cola"],
+  ["a Unicode hyphen", "Coca-Cola", "Ask Coca\u2010Cola today.", "Coca\u2010Cola"],
+  ["a minus sign", "Coca-Cola", "Ask Coca\u2212Cola today.", "Coca\u2212Cola"],
+  ["a listed non-breaking hyphen and a plain one in the text", "Coca" + NBH + "Cola", "Ask Coca-Cola today.", "Coca-Cola"],
+  ["a soft hyphen inside", "Dunmarrow", "Ask Dun\u00admarrow today.", "Dun\u00admarrow"],
+  ["a word joiner inside", "Dunmarrow", "Ask Dun\u2060marrow today.", "Dun\u2060marrow"],
+  ["a zero-width space inside", "Dunmarrow", "Ask Dun\u200bmarrow today.", "Dun\u200bmarrow"],
+  ["a zero-width joiner inside", "Dunmarrow", "Ask Dun\u200dmarrow today.", "Dun\u200dmarrow"],
+  ["full-width letters", "Dunmarrow", "Ask \uff24\uff55\uff4e\uff4d\uff41\uff52\uff52\uff4f\uff57 today.", "\uff24\uff55\uff4e\uff4d\uff41\uff52\uff52\uff4f\uff57"],
+  ["other capitals with an accent", "\u00e9mile zola", "Ask \u00c9MILE ZOLA today.", "\u00c9MILE ZOLA"],
+];
+for (const [what, listed, text, original] of variants) {
+  test(`a listed word is found when the text has ${what}, and exactly those characters are replaced`, () => {
+    const read = Mask.parseTerms(listed);
+    assert.equal(read.ok, true);
+    const made = one(text, read.terms);
+    assert.equal(made.text, "Ask [WORD 1] today.");
+    assert.deepEqual(made.entries, [{ token: "[WORD 1]", kind: "word", original }]);
+    assert.equal(Mask.restore(made.text, made.entries), text);
+  });
+}
+
+test("a listed word in another form is still not replaced inside a longer word", () => {
+  assert.equal(one("Jose\u0301phine and Jos\u00e9phine met Jos\u00e9.", ["Jos\u00e9"]).text, "Jose\u0301phine and Jos\u00e9phine met [WORD 1].");
+  assert.equal(one("Joseph met Jos\u00e9 and Jose\u0301.", ["Jose"]).text, "Joseph met Jos\u00e9 and Jose\u0301.");
+  assert.equal(one("Jo\u00adann and Jo\u200bann met ann.", ["ann"]).text, "Jo\u00adann and Jo\u200bann met [WORD 1].");
+});
+
+test("the same listed word typed in two forms is listed once", () => {
+  assert.deepEqual(Mask.parseTerms("O'Brien, O\u2019Brien, o\u02bcbrien").terms, ["O'Brien"]);
+  assert.deepEqual(Mask.parseTerms("Jos\u00e9, Jose\u0301").terms, ["Jos\u00e9"]);
+  assert.deepEqual(Mask.parseTerms("Coca-Cola, Coca\u2011Cola, Coca\u2013Cola").terms, ["Coca-Cola"]);
+});
+
+// ---- Wider patterns ----
+
+const widerEmails = [
+  "\u00e9mile@soci\u00e9t\u00e9.example",
+  "jos\u00e9.garc\u00eda@ostervane.example",
+  "\u7528\u6237@\u4f8b\u5b50.example",
+  "\u043e\u043b\u044c\u0433\u0430@\u043f\u043e\u0447\u0442\u0430.example",
+  "jose\u0301@ostervane.example",
+  "a".repeat(65) + "@ostervane.example",
+  "head." + "b".repeat(200) + "@ostervane.example",
+  "odette@" + "c".repeat(70) + ".example",
+];
+for (const email of widerEmails) {
+  test(`the email address ${JSON.stringify(email.slice(0, 30))} of ${email.length} characters is replaced whole`, () => {
+    const made = one("Write to " + email + ", please.");
+    assert.equal(made.text, "Write to [EMAIL 1], please.");
+    assert.equal(made.entries[0].original, email);
+  });
+}
+
+const widerPhones = ["415\u2011555\u20110134", "415\u2010555\u20100134", "415\u2013555\u20130134", "415\u2014555\u20140134", "415\u2012555\u20150134", "415/555/0134", "0171/2345678", "(0171) 23/4567", "0171-23-4567", "0171.23.4567", "12-34-5678", "2026-13-45", "1999-00-10", "31-31-2026"];
+for (const phone of widerPhones) {
+  test(`the number ${JSON.stringify(phone)} is replaced as a phone number`, () => {
+    const made = one("Call me on " + phone + " tomorrow.");
+    assert.equal(made.text, "Call me on [PHONE 1] tomorrow.");
+    assert.equal(made.entries[0].original, phone);
+  });
+}
+
+for (const day of ["2026-12-18", "2026.12.18", "2026/12/18", "18.12.2026", "12-18-2026", "12/18/2026", "1/2/2026", "2026-1-2", "2026\u201112\u201118"]) {
+  test(`the day ${JSON.stringify(day)} is a date with a four-digit year, so it is not replaced`, () => {
+    assert.equal(one("It is due on " + day + " at noon.").text, "It is due on " + day + " at noon.");
+  });
+}
+
+test("a long line of digits and marks in any mix is read without hanging", () => {
+  const started = Date.now();
+  for (const text of ["5% ".repeat(60000), "5 ".repeat(60000) + "x", "(5) 5-".repeat(30000), "5 5% ".repeat(40000), "+1 ".repeat(60000), "a.".repeat(60000) + "@", "\u00e9".repeat(100000) + "@x", "a\u0301".repeat(60000), "1/".repeat(80000)]) {
+    Mask.apply([{ n: 1, speaker: "", time: "", text }], input(), ["5 5", "a.a", "\u00e9\u00e9"]);
+  }
+  assert.ok(Date.now() - started < 6000);
+});
+
+// ---- Text cut by a cap ----
+
+// A transcript whose last line holds `secret` with only its first `kept`
+// characters inside the 200,000 character cap.
+function capped(lead, secret, kept) {
+  const head = "Dana Whitlock: ";
+  const room = Transcript.LIMITS.chars - head.length - lead.length - kept;
+  const words = "word ".repeat(Math.floor(room / 5)) + "x".repeat(room % 5 === 0 ? 0 : (room % 5) - 1) + (room % 5 === 0 ? "" : " ");
+  return head + words + lead + secret + " and then more words that are past the cap.";
+}
+
+// What the page does with masking on: the cut turns are trimmed, then everything is masked.
+function cutApply(turnsIn, given, terms, cut) {
+  const trimmed = Mask.trimTurns(turnsIn, terms, cut);
+  const made = Mask.apply(trimmed.turns, given, terms);
+  made.trimmed = trimmed.trimmed;
+  return made;
+}
+
+function cutRequest(lead, secret, kept, terms) {
+  const parsed = Transcript.parse(capped(lead, secret, kept));
+  assert.equal(parsed.cut, true);
+  const fields = Ai.turnFields(parsed.turns, []);
+  const last = fields[fields.length - 1].text;
+  assert.ok(last.endsWith(lead + secret.slice(0, kept)), "the cut falls inside the secret: " + JSON.stringify(last.slice(-40)));
+  const made = cutApply(fields, { callDate: "", sellers: [], crmFields: [] }, terms, [parsed.turns.length]);
+  assert.equal(made.ok, true);
+  return { made, body: Ai.buildBody("anthropic", "some-model", made.input, made.turns), plain: Ai.buildBody("anthropic", "some-model", { callDate: "", sellers: [], crmFields: [] }, fields) };
+}
+
+const cuts = [
+  ["an email address cut after its host name", "send it to ", "jane.doe@secretcorp.example", 19, [], ["jane", "doe", "secretcorp"]],
+  ["an email address cut before its @", "send it to ", "jane.doe@secretcorp.example", 6, [], ["jane"]],
+  ["an email address cut after its first dot", "send it to ", "jane.doe@secretcorp.example", 23, [], ["jane", "secretcorp"]],
+  ["a listed phrase cut in its second word", "about ", "Project Falcon", 11, ["Project Falcon"], ["Project", "Fal"]],
+  ["a listed phrase cut between its words", "about ", "Project Falcon", 7, ["Project Falcon"], ["Project"]],
+  ["a listed phrase of four words cut in its third", "about ", "Blue Harbor Trading Company", 16, ["Blue Harbor Trading Company"], ["Blue", "Harbor", "Trad"]],
+  ["a listed phrase with a curly apostrophe cut in its second word", "about ", "O\u2019Brien Holdings", 11, ["O'Brien Holdings"], ["Brien", "Hol"]],
+  ["a listed word cut in the middle", "about ", "Dunmarrow", 5, ["Dunmarrow"], ["Dunma"]],
+  ["a phone number cut after six characters", "ring ", "415-555-0134", 6, [], ["415"]],
+  ["a phone number with spaces cut near its end", "ring ", "+44 20 5550 0142", 14, [], ["+44", "5550"]],
+  ["a phone number with brackets cut after the area code", "ring ", "(415) 555 0134", 9, [], ["415", "555"]],
+  ["a phone number after a label cut near its end", "ring tel:", "415-555-0134", 10, [], ["415", "555"]],
+];
+for (const [what, lead, secret, kept, terms, parts] of cuts) {
+  test(`with masking on, ${what} by the transcript cap leaves no part of it in the request`, () => {
+    const { made, body, plain } = cutRequest(lead, secret, kept, terms);
+    const tail = body.slice(body.lastIndexOf("word word"));
+    parts.forEach((part) => assert.ok(!tail.includes(part), part + " in " + JSON.stringify(tail.slice(0, 80))));
+    // The same request without masking does hold them, so the check means something.
+    const plainTail = plain.slice(plain.lastIndexOf("word word"));
+    parts.forEach((part) => assert.ok(plainTail.includes(part), part));
+    assert.ok(made.trimmed > 0);
+  });
+}
+
+test("the end of a cut turn is trimmed to whole words, and only the turn that was cut is touched", () => {
+  const turnsIn = [
+    { n: 1, speaker: "Dana Whitlock", time: "", text: "Write to jane.doe@secretcorp" },
+    { n: 2, speaker: "Omar Vance", time: "", text: "We spoke about Project and then about jane.doe@secretcorp" },
+  ];
+  const made = cutApply(turnsIn, { callDate: "", sellers: [], crmFields: [] }, ["Project Falcon"], [2]);
+  assert.deepEqual(made.turns.map((turn) => turn.text), ["Write to jane.doe@secretcorp", "We spoke about Project and then about"]);
+  assert.equal(made.trimmed, " jane.doe@secretcorp".length);
+});
+
+test("trimming a cut end repeats until nothing unfinished is left", () => {
+  assert.equal(Mask.trimCut("we met Project Falcon 415 555 01", ["Project Falcon Team"]), "we met");
+  assert.equal(Mask.trimCut("we met Project Falcon on 415 555 01", []), "we met Project Falcon on");
+  assert.equal(Mask.trimCut("call tel:415-555 01", []), "call tel:");
+  assert.equal(Mask.trimCut("so the annual Ann", ["Ann Marlow"]), "so the annual");
+  assert.equal(Mask.trimCut("we saw Ann there", ["Ann Marlow"]), "we saw");
+  assert.equal(Mask.trimCut("we saw Annual there", ["Ann Marlow"]), "we saw Annual");
+  assert.equal(Mask.trimCut("we saw Ann there", ["Ann"]), "we saw Ann");
+  assert.equal(Mask.trimCut("word", []), "");
+  assert.equal(Mask.trimCut("", []), "");
+});
+
+test("a cut turn with nothing whole left in it is not sent at all", () => {
+  const made = cutApply([{ n: 1, speaker: "Dana Whitlock", time: "", text: "Hello there." }, { n: 2, speaker: "Omar Vance", time: "", text: "jane.doe@secretcorp" }], { callDate: "", sellers: [], crmFields: [] }, [], [2]);
+  assert.deepEqual(made.turns.map((turn) => turn.n), [1]);
+  assert.equal(made.trimmed, "jane.doe@secretcorp".length);
+});
+
+test("with no cut named, no turn is trimmed", () => {
+  const given = [{ n: 1, speaker: "Dana Whitlock", time: "", text: "The last word stays whole" }];
+  for (const cut of [undefined, null, [], [2]]) {
+    const read = Mask.trimTurns(given, [], cut);
+    assert.deepEqual(read, { turns: given, trimmed: 0 });
+  }
+});
+
+test("trimming the end of a very long turn does not hang", () => {
+  const started = Date.now();
+  for (const text of ["5 ".repeat(90000) + "x 5", "a ".repeat(90000), "(5) 5-".repeat(30000), "Project ".repeat(20000)]) Mask.trimCut(text, ["Project Falcon", "5 5 5"]);
+  assert.ok(Date.now() - started < 3000);
+});

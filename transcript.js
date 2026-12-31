@@ -45,12 +45,17 @@
       .trim();
   }
 
-  // Pasted text with its line breaks kept: other control characters and
-  // invisible marks become spaces, and the text is cut at the cap.
+  // Pasted text with its line breaks kept: characters with no width are
+  // taken out, other control characters and invisible direction marks
+  // become spaces, and the text is cut at the cap.
   function cleanText(value) {
     var text = String(value === null || value === undefined ? "" : value)
       .replace(/\r\n?/g, "\n")
       .replace(/[\u2028\u2029\u0085]/g, "\n")
+      // Characters with no width at all, such as a zero-width space or a
+      // word joiner, are taken out, so a word split by one is read as the
+      // word it looks like.
+      .replace(/[\u200b-\u200d\u2060\ufeff]/g, "")
       .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ");
     if (text.length > LIMITS.chars) {
       text = text.slice(0, LIMITS.chars);
@@ -104,9 +109,12 @@
 
   var CUE = /^(\d{1,3}:)?(\d{2}):(\d{2})[.,]\d{1,3}\s*-->\s*(?:\d{1,3}:)?\d{2}:\d{2}[.,]\d{1,3}(?:\s.*)?$/;
 
+  // A speaker name, or "" when it is longer than the cap. A name is never
+  // cut: a cut name could hold half of an address or of a listed word,
+  // which masking would then not see as one.
   function cleanSpeaker(value) {
     var name = tidy(value).replace(/[<>]/g, "");
-    return name.length > LIMITS.speaker ? name.slice(0, LIMITS.speaker).trim() : name;
+    return name.length > LIMITS.speaker ? "" : name;
   }
 
   // Reads one line against the shapes above. Only the start of a long line
@@ -118,7 +126,8 @@
       var match = shape.pattern.exec(head);
       if (match === null) continue;
       var name = shape.name ? cleanSpeaker(match[shape.name]) : "";
-      if (name.length > LIMITS.speaker) continue;
+      // A name over the cap is not a name: the line is read as text, whole.
+      if (shape.name && name === "") continue;
       var text = shape.text && match[shape.text] !== undefined ? match[shape.text] : "";
       if (head !== line) text += line.slice(400);
       return { speaker: name, time: shape.time ? cleanTime(match[shape.time], match[shape.half]) : "", text: tidy(text) };
@@ -156,7 +165,7 @@
       var text = parts.join(" ");
       if (speaker === "") {
         var labelled = SHAPES[3].pattern.exec(text.length > 400 ? text.slice(0, 400) : text);
-        if (labelled !== null) {
+        if (labelled !== null && cleanSpeaker(labelled[1]) !== "") {
           speaker = cleanSpeaker(labelled[1]);
           text = tidy((labelled[2] === undefined ? "" : labelled[2]) + (text.length > 400 ? text.slice(400) : ""));
         }
