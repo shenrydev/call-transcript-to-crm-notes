@@ -3,6 +3,8 @@
 // Nothing here stores anything, and nothing here makes a request: the one
 // place that can is net.js, and only after Send is pressed in the AI section.
 // This page never reads its own address, so nothing can be loaded from a link.
+// A file is read only when it is picked in one of two file fields, and its
+// text goes straight to the one module that checks it.
 (function () {
   "use strict";
 
@@ -16,11 +18,16 @@
   var Csv = window.CallNotesCsv;
   var Talk = window.CallNotesTalk;
   var FollowUp = window.CallNotesFollowUp;
+  var Timeline = window.CallNotesTimeline;
+  var Template = window.CallNotesTemplate;
+  var Mask = window.CallNotesMask;
   var Ai = window.CallNotesAi;
   var Net = window.CallNotesNet;
 
   var MD_NAME = Report.FILE_NAME;
   var CSV_NAME = Csv.FILE_NAME;
+  var SAVED_NAME = Timeline.FILE_NAME;
+  var TEMPLATE_NAME = Template.FILE_NAME;
   var TITLE_CHARS = 80;
 
   // Everything the page knows. All of it is gone on reload.
@@ -30,6 +37,13 @@
   var sellers = [];
   var words = Extract.defaultWords();
   var crmFields = Extract.defaultFields();
+  // The words of each field's own rule, one list for each field. They
+  // stay in the page: only the field names are ever sent.
+  var fieldRules = [];
+  // The saved notes that make up the deal timeline, as checked copies.
+  var timelineRecords = [];
+  // The extra things to mask, or null while the typed list is not accepted.
+  var maskTerms = [];
   // The numbers of the turns left out of an AI request.
   var excluded = [];
   var turnsShown = false;
@@ -206,9 +220,14 @@
 
   // ---- The notes --------------------------------------------------------
 
+  // What the rules find in the transcript as it stands.
+  function rulesFound(now) {
+    return Extract.extract(parsed, { callDate: now.callDate, sellers: now.sellers, words: words, fields: crmFields, fieldWords: fieldRules }, Dates);
+  }
+
   function rulesNotes() {
     var now = typed();
-    var extraction = Extract.extract(parsed, { callDate: now.callDate, sellers: now.sellers, words: words, fields: crmFields }, Dates);
+    var extraction = rulesFound(now);
     var notes = Notes.fromRules(now, parsed, extraction);
     // Two additions made by fixed rules: who talked how much, and a draft
     // of a follow-up email built from the lines the rules found.
@@ -416,16 +435,16 @@
   // ---- Copy, download, print --------------------------------------------
 
   // Shows text in a read-only box to copy by hand, for when the clipboard is not available.
-  function showCopyBox(text, label) {
-    byId("copy-box-label").textContent = label;
-    var area = byId("copy-text");
+  function showCopyBox(text, label, boxId) {
+    if (boxId === "copy-box") byId("copy-box-label").textContent = label;
+    var area = byId(boxId === "copy-box" ? "copy-text" : "timeline-copy-text");
     area.value = text;
-    byId("copy-box").hidden = false;
+    byId(boxId).hidden = false;
     area.focus();
     area.select();
   }
 
-  function copyText(text, doneMessage, boxLabel, statusId) {
+  function copyText(text, doneMessage, boxLabel, statusId, boxId) {
     function done() {
       setStatus(statusId, doneMessage);
     }
@@ -442,7 +461,7 @@
       } catch (error) {}
       document.body.removeChild(area);
       if (ok) done();
-      else showCopyBox(text, boxLabel);
+      else showCopyBox(text, boxLabel, boxId || "copy-box");
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(done, fallback);
@@ -450,7 +469,7 @@
   }
 
   // The download is built in the browser and saved straight to the device,
-  // always under one of the two fixed names above.
+  // always under one of the four fixed names above.
   function saveFile(text, type, fileName, doneMessage, statusId) {
     try {
       var blob = new Blob([text], { type: type });
@@ -480,7 +499,7 @@
   }
 
   function showFields() {
-    byId("crm-fields").value = crmFields.join("\n");
+    byId("crm-fields").value = Extract.fieldRulesText(crmFields, fieldRules);
     hideError("fields-error");
   }
 
@@ -499,14 +518,208 @@
   }
 
   function readFields() {
-    var read = Extract.parseFields(byId("crm-fields").value);
+    var read = Extract.parseFieldRules(byId("crm-fields").value);
     if (!read.ok) {
       showError("fields-error", read.message + " The notes still use the last list that worked.");
       return;
     }
     hideError("fields-error");
     crmFields = read.fields;
+    fieldRules = read.words;
     settingsChanged();
+  }
+
+  // ---- Files the page reads -----------------------------------------------
+
+  // Reads the files picked in one file field as text, one after another,
+  // and hands back a list with the text of each, or null for one that is
+  // too large or could not be read. Nothing but a file's size and its
+  // text is looked at. The field is emptied after, so it holds nothing.
+  function readPicked(input, most, bytes, done) {
+    var picked = [];
+    var list = input.files;
+    for (var i = 0; list && i < list.length && i < most; i++) picked.push(list[i]);
+    var texts = [];
+    function next() {
+      if (texts.length >= picked.length) {
+        input.value = "";
+        done(texts);
+        return;
+      }
+      var file = picked[texts.length];
+      if (!file || typeof file.size !== "number" || file.size > bytes || typeof file.text !== "function") {
+        texts.push(null);
+        next();
+        return;
+      }
+      file.text().then(
+        function (text) {
+          texts.push(typeof text === "string" ? text : null);
+          next();
+        },
+        function () {
+          texts.push(null);
+          next();
+        }
+      );
+    }
+    next();
+  }
+
+  // ---- The field template -------------------------------------------------
+
+  function loadTemplate() {
+    readPicked(byId("template-file"), 1, Template.LIMITS.chars * 4, function (texts) {
+      if (texts.length === 0) return;
+      var read = texts[0] === null ? { ok: false, message: Template.MESSAGES.large } : Template.read(texts[0], Extract);
+      if (!read.ok) {
+        showError("fields-error", read.message + " The notes still use the last list that worked.");
+        return;
+      }
+      crmFields = read.fields;
+      fieldRules = read.words;
+      showFields();
+      settingsChanged();
+      setStatus("template-status", "Field template loaded: " + plural(crmFields.length, "field", "fields") + ".");
+    });
+  }
+
+  // ---- The saved notes and the deal timeline ------------------------------
+
+  // The saved notes of the call on the page. Always what the rules found,
+  // whichever notes are shown, so no model-written text goes into the file.
+  function saveNotes() {
+    hideError("saved-error");
+    var now = typed();
+    var made = Timeline.record(now, rulesFound(now), parsed.turns);
+    if (!made.ok) {
+      showError("saved-error", made.message);
+      return;
+    }
+    saveFile(Timeline.serialize(made.record), "application/json;charset=utf-8", SAVED_NAME, "Saved notes downloaded. They hold what the rules found.", "copy-status");
+  }
+
+  function timelineItem(quote, where, detail, flag) {
+    return itemNode({ label: "", text: "", quote: quote, where: where, detail: detail, reason: flag });
+  }
+
+  function timelineGroup(box, title, nodes) {
+    box.appendChild(make("h4", "", title));
+    if (nodes.length === 0) {
+      box.appendChild(make("p", "body none", "Nothing found."));
+      return;
+    }
+    var list = make("ul", "items");
+    nodes.forEach(function (node) {
+      list.appendChild(node);
+    });
+    box.appendChild(list);
+  }
+
+  function renderTimeline() {
+    var timeline = Timeline.build(timelineRecords);
+    var holder = byId("timeline-body");
+    empty(holder);
+    byId("timeline-summary").hidden = timeline.empty;
+    byId("timeline-note").hidden = timeline.empty;
+    byId("timeline-copy").disabled = timeline.empty;
+    byId("timeline-summary").textContent = timeline.empty ? "" : timeline.summary;
+    byId("timeline-note").textContent = timeline.empty ? "" : timeline.note;
+    byId("timeline-copy-box").hidden = true;
+    byId("timeline-copy-text").value = "";
+    timeline.calls.forEach(function (call) {
+      var box = make("div", "notes-section timeline-call");
+      box.appendChild(make("h3", "", call.heading));
+      timelineGroup(
+        box,
+        "Next steps",
+        call.steps.map(function (step) {
+          var missing = step.state === "missing";
+          return timelineItem(step.quote, step.where, step.detail + (missing ? "" : " " + step.status), missing ? step.status : "");
+        })
+      );
+      timelineGroup(
+        box,
+        "Objections and concerns",
+        call.objections.map(function (item) {
+          return timelineItem(item.quote, item.where, "", "");
+        })
+      );
+      timelineGroup(
+        box,
+        "Open questions",
+        call.questions.map(function (item) {
+          return timelineItem(item.quote, item.where, item.reason, "");
+        })
+      );
+      holder.appendChild(box);
+    });
+  }
+
+  // Adds checked records to the timeline, up to its cap, and says what was left out.
+  function addToTimeline(records, problems) {
+    var room = Timeline.LIMITS.calls - timelineRecords.length;
+    if (records.length > room) problems.push("A timeline holds up to " + Timeline.LIMITS.calls + " calls, so " + plural(records.length - room, "file was", "files were") + " left out.");
+    timelineRecords = timelineRecords.concat(records.slice(0, Math.max(0, room)));
+    renderTimeline();
+    var shown = Timeline.build(timelineRecords);
+    if (shown.counts.repeats > 0) problems.push(plural(shown.counts.repeats, "file is", "files are") + " the same as one already loaded and " + (shown.counts.repeats === 1 ? "is" : "are") + " used once.");
+    if (problems.length > 0) showError("timeline-error", problems.join(" "));
+    else hideError("timeline-error");
+  }
+
+  function loadTimelineFiles() {
+    readPicked(byId("timeline-files"), Timeline.LIMITS.calls + 1, Timeline.LIMITS.chars * 4, function (texts) {
+      if (texts.length === 0) return;
+      var records = [];
+      var problems = [];
+      texts.forEach(function (text, index) {
+        var read = text === null ? { ok: false, message: Timeline.MESSAGES.large } : Timeline.read(text);
+        if (read.ok) records.push(read.record);
+        else problems.push("File " + (index + 1) + " was not used. " + read.message);
+      });
+      addToTimeline(records, problems);
+      setStatus("timeline-status", plural(records.length, "file", "files") + " read. Nothing was sent anywhere.");
+    });
+  }
+
+  // The example timeline: the made-up call and two later made-up calls,
+  // each read by the rules with the starting lists, as a saved file would be.
+  function loadExampleTimeline() {
+    var calls = [{ title: Sample.TITLE, callDate: Sample.CALL_DATE, transcript: Sample.TRANSCRIPT }].concat(Sample.LATER_CALLS);
+    var records = [];
+    calls.forEach(function (call) {
+      var read = Transcript.parse(call.transcript);
+      var found = Extract.extract(read, { callDate: call.callDate, sellers: Sample.SELLERS, words: Extract.defaultWords(), fields: Extract.defaultFields() }, Dates);
+      var made = Timeline.record({ title: call.title, callDate: call.callDate }, found, read.turns);
+      if (made.ok) records.push(made.record);
+    });
+    timelineRecords = [];
+    addToTimeline(records, []);
+    setStatus("timeline-status", "Example timeline loaded. The three calls, the people, the companies and every number in them are made up.");
+  }
+
+  // ---- Masking before AI mode sends ---------------------------------------
+
+  function readMaskTerms() {
+    var read = Mask.parseTerms(byId("mask-terms").value);
+    if (read.ok) hideError("mask-error");
+    else showError("mask-error", read.message + " Nothing can be previewed with masking on until this list is fixed.");
+    maskTerms = read.ok ? read.terms : null;
+    invalidatePreview();
+  }
+
+  // The same plan with everything it would send masked. The quotes in a
+  // reply are checked against these masked turns, since they are what was sent.
+  function maskedPlan(plan) {
+    if (maskTerms === null) return { ok: false, message: "Fix the list of extra things to mask first, or untick masking." };
+    var made = Mask.apply(plan.turns, plan.input, maskTerms);
+    if (!made.ok) return { ok: false, message: made.message };
+    plan.turns = made.turns;
+    plan.input = made.input;
+    plan.fields = made.input.crmFields.slice();
+    plan.masked = made;
+    return plan;
   }
 
   // ---- AI mode ----------------------------------------------------------
@@ -576,7 +789,7 @@
     var turns = Ai.turnFields(parsed.turns, excluded);
     if (turns.length === 0) return { ok: false, message: "Leave at least one turn ticked." };
     var now = typed();
-    return {
+    var plan = {
       ok: true,
       provider: provider,
       model: model,
@@ -587,7 +800,9 @@
       // Counted now, from the whole transcript as it stands when the request is planned.
       talk: Talk.measure(parsed.turns),
       jobs: [{}],
+      masked: null,
     };
+    return byId("mask-on").checked ? maskedPlan(plan) : plan;
   }
 
   function invalidatePreview() {
@@ -595,6 +810,7 @@
     previewPlan = null;
     byId("ai-preview-box").hidden = true;
     byId("ai-preview-body").value = "";
+    byId("ai-preview-mask").textContent = "";
   }
 
   function showPreview() {
@@ -616,6 +832,10 @@
       " with their speaker names and timestamps, the call date, the names you marked as on the seller's side and your CRM field names. Your key travels only in a request header to " +
       Ai.PROVIDERS[plan.provider].label +
       " and is not shown anywhere on this page.";
+    byId("ai-preview-mask").textContent =
+      plan.masked === null
+        ? "Masking is off. Email addresses, phone numbers and names in the ticked turns are sent as they are."
+        : "Masking is on. In this request " + Mask.summary(plan.masked.counts) + " were replaced with placeholders. The body below is the masked text, and it is what is sent. " + Mask.NAMES_NOTE;
     byId("ai-preview-body").value = Ai.buildBody(plan.provider, plan.model, plan.input, plan.turns);
     byId("ai-preview-box").hidden = false;
   }
@@ -664,6 +884,12 @@
         // of the turns that were sent, and none of the model's own words.
         aiNotes.talk = plan.talk;
         aiNotes.followUp = FollowUp.fromAi(aiNotes, plan.turns, plan.context, Verify, Extract, Dates);
+        // With masking on, everything above was worked out on the masked
+        // turns that were sent. Now each placeholder is put back, on this page only.
+        if (plan.masked !== null) {
+          aiNotes = Mask.restore(aiNotes, plan.masked.entries);
+          aiNotes.meta += " Masking was on: " + Mask.summary(plan.masked.counts) + " were sent as placeholders and are shown here as in the transcript.";
+        }
         aiStale = false;
         view = "ai";
         var failed = aiNotes.checked.failed;
@@ -741,6 +967,15 @@
     sellers = [];
     words = Extract.defaultWords();
     crmFields = Extract.defaultFields();
+    fieldRules = [];
+    timelineRecords = [];
+    maskTerms = [];
+    byId("mask-on").checked = false;
+    byId("mask-terms").value = "";
+    hideError("mask-error");
+    hideError("saved-error");
+    hideError("timeline-error");
+    renderTimeline();
     byId("call-title").value = "";
     byId("call-date").value = "";
     byId("transcript").value = "";
@@ -757,6 +992,7 @@
     words = Extract.defaultWords();
     words.lookFor = Sample.LOOK_FOR.slice();
     crmFields = Extract.defaultFields();
+    fieldRules = [];
     byId("call-title").value = Sample.TITLE;
     byId("call-date").value = Sample.CALL_DATE;
     byId("transcript").value = Sample.TRANSCRIPT;
@@ -770,6 +1006,7 @@
   showWords();
   showFields();
   transcriptChanged();
+  renderTimeline();
 
   byId("load-example").addEventListener("click", loadExample);
   byId("clear").addEventListener("click", function () {
@@ -789,10 +1026,32 @@
   byId("reset-words").addEventListener("click", function () {
     words = Extract.defaultWords();
     crmFields = Extract.defaultFields();
+    fieldRules = [];
     showWords();
     showFields();
     settingsChanged();
   });
+
+  byId("template-file").addEventListener("change", loadTemplate);
+  byId("download-template").addEventListener("click", function () {
+    saveFile(Template.serialize(crmFields, fieldRules), "application/json;charset=utf-8", TEMPLATE_NAME, "Field template downloaded.", "template-status");
+  });
+
+  byId("download-saved").addEventListener("click", saveNotes);
+  byId("timeline-files").addEventListener("change", loadTimelineFiles);
+  byId("timeline-example").addEventListener("click", loadExampleTimeline);
+  byId("timeline-clear").addEventListener("click", function () {
+    timelineRecords = [];
+    hideError("timeline-error");
+    renderTimeline();
+    setStatus("timeline-status", "Timeline cleared.");
+  });
+  byId("timeline-copy").addEventListener("click", function () {
+    copyText(Timeline.markdown(Timeline.build(timelineRecords), Report.escapeMarkdown), "Timeline copied as Markdown.", "Copy this timeline", "timeline-status", "timeline-copy-box");
+  });
+
+  byId("mask-on").addEventListener("change", invalidatePreview);
+  byId("mask-terms").addEventListener("input", readMaskTerms);
 
   byId("notes-view").addEventListener("change", function () {
     view = byId("notes-view").value === "ai" ? "ai" : "rules";

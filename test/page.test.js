@@ -12,7 +12,7 @@ const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["transcript.js", "dates.js", "extract.js", "sample.js", "verify.js", "notes.js", "report.js", "csv.js", "talk.js", "followup.js", "ai.js", "net.js", "app.js"];
+const scripts = ["transcript.js", "dates.js", "extract.js", "sample.js", "verify.js", "notes.js", "report.js", "csv.js", "talk.js", "followup.js", "timeline.js", "template.js", "mask.js", "ai.js", "net.js", "app.js"];
 const html = read("index.html");
 const Extract = require("../extract.js");
 const Sample = require("../sample.js");
@@ -196,6 +196,29 @@ function openPage(answer, noClipboard) {
       get(id).checked = on;
       get(id).fire("change");
     },
+    // Picks files in a file field, as a person would. Each is given as its
+    // text, or as { size, text } to stand in for a file of another size, or
+    // one that cannot be read. `read` records which files had their text read.
+    pick: async (id, texts) => {
+      const read = [];
+      get(id).files = texts.map((given, index) => {
+        const text = typeof given === "string" ? given : given.text;
+        return {
+          name: "../../evil <name> " + index + ".json",
+          size: typeof given === "string" ? Buffer.byteLength(text) : given.size,
+          text: () => (read.push(index), text === undefined ? Promise.reject(new Error("unreadable")) : Promise.resolve(text)),
+        };
+      });
+      get(id).value = "C:\\fakepath\\picked.json";
+      get(id).fire("change");
+      await page.settle();
+      return read;
+    },
+    // The calls shown in the timeline, each with its heading and its items.
+    calls: () =>
+      under("timeline-body")
+        .filter((node) => /timeline-call/.test(node.className))
+        .map((box) => ({ heading: box.children[0].textContent, items: box.all().filter((node) => node.className === "item").map((node) => node.textContent), flags: box.all().filter((node) => node.className === "flag").map((node) => node.textContent) })),
     // The words of one part of the page, with what is under it.
     text: (id) => get(id).textContent,
     // The words of each item in one section of the notes shown now.
@@ -1311,4 +1334,558 @@ test("the scripts run with no address bar, no storage and no cookie to reach for
   for (const name of ["location", "history", "localStorage", "sessionStorage", "indexedDB", "caches", "console", "XMLHttpRequest", "WebSocket", "FileReader"]) assert.equal(page.context[name], undefined, name);
   assert.equal(page.context.document.cookie, undefined);
   assert.equal(page.context.document.URL, undefined);
+});
+
+// ---- A field with words of its own, and the field template ----
+
+const Template = require("../template.js");
+const Timeline = require("../timeline.js");
+const Mask = require("../mask.js");
+const RULES = "Money: budget, quote was\nSign-off: sign off, approves\nDeadline: live by, contract ends\nRival: looking at\nChampion: champion, sponsor\nNext step";
+
+test("typing words after a field name fills that field with the first line that holds one, and marks the rest", () => {
+  const page = withExample();
+  page.type("crm-fields", RULES);
+  assert.equal(page.get("fields-error").hidden, true);
+  assert.deepEqual(page.rows(), [
+    ["Money", "Their quote was $38,000 a year.", '"Their quote was $38,000 a year."Odette Farnsby, 00:02:40, the first of 3 lines that hold one of its words'],
+    ["Sign-off", "Who else needs to sign off?", '"Who else needs to sign off?"Maren Solvik, 00:03:35, the first of 2 lines that hold one of its words'],
+    ["Deadline", "The current contract ends at the end of the month, but realistically we want to be live by March 1.", '"The current contract ends at the end of the month, but realistically we want to be live by March 1."Odette Farnsby, 00:04:14'],
+    ["Rival", "We are also looking at Dunmarrow.", '"We are also looking at Dunmarrow."Odette Farnsby, 00:02:40'],
+    ["Champion", "None of this field's words were found. Needs a model or a person.", ""],
+    ["Next step", "I will introduce you to Rosalind by email tomorrow.", '"I will introduce you to Rosalind by email tomorrow."Odette Farnsby, 00:05:30'],
+  ]);
+});
+
+test("a bad word after a field name keeps the last list that worked", () => {
+  const page = withExample();
+  page.type("crm-fields", "Money: budget");
+  page.type("crm-fields", "Money: (a+)+$");
+  assert.equal(page.get("fields-error").hidden, false);
+  assert.match(page.text("fields-error"), /A name may be followed by a colon and up to 12 words or short phrases to look for.* The notes still use the last list that worked\.$/);
+  assert.deepEqual(page.rows().map((row) => row[0]), ["Money"]);
+});
+
+test("the CSV and the Markdown carry a field filled by its own words like any other field", () => {
+  const page = withExample();
+  page.type("crm-fields", "Rival: looking at\nChampion: sponsor");
+  page.click("download-csv");
+  page.click("copy-md");
+  assert.match(page.downloads[0].text, /\r\nField update,Rival,We are also looking at Dunmarrow\.,,,We are also looking at Dunmarrow\.,Odette Farnsby,00:02:40,"Rule match, quoted from the transcript"\r\n/);
+  assert.doesNotMatch(page.downloads[0].text, /Champion/);
+  assert.match(page.copied[0], /\| Rival \| We are also looking at Dunmarrow\. \| "We are also looking at Dunmarrow\." \(Odette Farnsby, 00:02:40\) \|/);
+  assert.match(page.copied[0], /\| Champion \| None of this field's words were found\. Needs a model or a person\. \|  \|/);
+  assert.equal(page.downloads[0].text.split("\r\n")[0], Csv.HEADER.join(","));
+});
+
+test("the words of a field are never sent: the request names the fields and nothing more", async () => {
+  const page = withExample(() => anthropicOk(good));
+  page.type("crm-fields", "Rival: looking at, zebracrossing\nBudget stated: zebrafinch");
+  await send(page);
+  const body = page.requests[0].init.body;
+  assert.ok(!body.includes("zebra"));
+  assert.ok(!body.includes("looking at\""));
+  const prompt = page.sentBody().messages[0].content;
+  assert.deepEqual(JSON.parse(prompt.slice(prompt.indexOf("<fields>") + 8, prompt.indexOf("</fields>"))), ["Rival", "Budget stated"]);
+  assert.deepEqual(page.rows()[1].slice(0, 2), ["Budget stated", "$45,000"]);
+});
+
+test("Download field template saves the list and its words under one fixed name, and makes no request", () => {
+  const page = withExample();
+  page.type("crm-fields", RULES);
+  page.type("call-title", "../../evil name.exe");
+  page.click("download-template");
+  assert.deepEqual(page.downloads.map((file) => [file.name, file.type]), [["call-transcript-to-crm-notes-fields.json", "application/json;charset=utf-8"]]);
+  assert.deepEqual(Template.read(page.downloads[0].text, Extract), Object.assign({ ok: true }, { fields: Extract.parseFieldRules(RULES).fields, words: Extract.parseFieldRules(RULES).words }));
+  // The file holds the fields and their words and nothing else from the page.
+  for (const text of ["Ostervane", "Odette", "evil", "2026", "dunmarrow"]) assert.ok(!page.downloads[0].text.includes(text), text);
+  assert.deepEqual(page.requests, []);
+});
+
+test("a template that was downloaded loads back into a fresh page and fills the same table", async () => {
+  const first = withExample();
+  first.type("crm-fields", RULES);
+  first.click("download-template");
+  const page = withExample();
+  const read = await page.pick("template-file", [first.downloads[0].text]);
+  assert.deepEqual(read, [0]);
+  assert.equal(page.get("crm-fields").value, RULES);
+  assert.deepEqual(page.rows(), first.rows());
+  assert.match(page.text("template-status"), /^Field template loaded: 6 fields\.$/);
+  assert.equal(page.get("fields-error").hidden, true);
+  // The field holds nothing once the file is read, and nothing was sent.
+  assert.equal(page.get("template-file").value, "");
+  assert.deepEqual(page.requests, []);
+});
+
+for (const [name, text] of [
+  ["a saved notes file", () => Timeline.serialize(Timeline.record({ title: "x", callDate: "2026-12-15" }, {}, [{ text: "Hello there." }]).record)],
+  ["broken JSON", () => "{"],
+  ["a template with markup in a name", () => Template.serialize(["<img src=x onerror=alert(1)>"], [[]])],
+  ["a template with a formula as a name", () => Template.serialize(["=1+1"], [[]])],
+  ["a template with a pattern as a word", () => Template.serialize(["Money"], [["(a+)+$"]])],
+  ["a template with an extra part", () => Template.serialize(["Money"], [[]]).replace('"version": 1,', '"version": 1, "onload": "x",')],
+]) {
+  test(`loading ${name} as a field template changes nothing and shows a fixed message`, async () => {
+    const page = withExample();
+    page.type("crm-fields", "Money: budget");
+    const before = page.rows();
+    await page.pick("template-file", [text()]);
+    assert.equal(page.get("fields-error").hidden, false);
+    assert.ok([Template.MESSAGES.json, Template.MESSAGES.shape].some((message) => page.text("fields-error") === message + " The notes still use the last list that worked."));
+    assert.equal(page.get("crm-fields").value, "Money: budget");
+    assert.deepEqual(page.rows(), before);
+    assert.doesNotMatch(page.everything(), /onerror|=1\+1|\(a\+\)|onload/);
+  });
+}
+
+test("a template file that is too large is never read, and one that cannot be read is refused", async () => {
+  const page = withExample();
+  assert.deepEqual(await page.pick("template-file", [{ size: Template.LIMITS.chars * 4 + 1, text: Template.serialize(["Money"], [[]]) }]), []);
+  assert.equal(page.text("fields-error"), Template.MESSAGES.large + " The notes still use the last list that worked.");
+  await page.pick("template-file", [{ size: 10, text: undefined }]);
+  assert.equal(page.get("crm-fields").value, Extract.defaultFields().join("\n"));
+});
+
+test("only the first file picked in the template field is read", async () => {
+  const page = withExample();
+  const read = await page.pick("template-file", [Template.serialize(["One field"], [[]]), Template.serialize(["Two field"], [[]])]);
+  assert.deepEqual(read, [0]);
+  assert.equal(page.get("crm-fields").value, "One field");
+});
+
+test("the name of a picked file is never read or shown", async () => {
+  const page = withExample();
+  await page.pick("template-file", [Template.serialize(["Money"], [[]])]);
+  await page.pick("timeline-files", ["not a file of ours"]);
+  assert.doesNotMatch(page.everything(), /evil <name>/);
+});
+
+test("Reset to the starting lists, the example and Clear everything all drop the words of every field", () => {
+  for (const id of ["reset-words", "load-example", "clear"]) {
+    const page = withExample();
+    page.type("crm-fields", RULES);
+    page.click(id);
+    assert.equal(page.get("crm-fields").value, Extract.defaultFields().join("\n"), id);
+    page.type("transcript", Sample.TRANSCRIPT);
+    assert.deepEqual(page.rows().map((row) => row[0]), Extract.defaultFields(), id);
+  }
+});
+
+// ---- The saved notes file and the deal timeline ----
+
+test("a fresh page has an empty timeline, and its copy button is off", () => {
+  const page = openPage();
+  assert.deepEqual(page.calls(), []);
+  assert.equal(page.get("timeline-summary").hidden, true);
+  assert.equal(page.get("timeline-note").hidden, true);
+  assert.equal(page.get("timeline-copy").disabled, true);
+  page.click("timeline-copy");
+  assert.deepEqual(page.copied, []);
+});
+
+test("Download saved notes saves what the rules found under one fixed name, and makes no request", () => {
+  const page = withExample();
+  page.click("download-saved");
+  assert.deepEqual(page.downloads.map((file) => [file.name, file.type]), [["call-transcript-to-crm-notes-saved.json", "application/json;charset=utf-8"]]);
+  const back = Timeline.read(page.downloads[0].text);
+  assert.equal(back.ok, true);
+  assert.equal(back.record.title, Sample.TITLE);
+  assert.equal(back.record.callDate, Sample.CALL_DATE);
+  assert.deepEqual([back.record.steps.length, back.record.objections.length, back.record.questions.length, back.record.words.length], [5, 3, 2, 71]);
+  assert.match(page.text("copy-status"), /^Saved notes downloaded\. They hold what the rules found\.$/);
+  assert.deepEqual(page.requests, []);
+});
+
+test("with no call date, or no transcript, nothing is saved and the page says why", () => {
+  const page = openPage();
+  page.type("transcript", "Dana Whitlock: I'll send the deck.");
+  page.click("download-saved");
+  assert.deepEqual(page.downloads, []);
+  assert.equal(page.get("saved-error").hidden, false);
+  assert.equal(page.text("saved-error"), Timeline.MESSAGES.date);
+  page.type("call-date", "2026-12-15");
+  page.click("download-saved");
+  assert.equal(page.downloads.length, 1);
+  assert.equal(page.get("saved-error").hidden, true);
+});
+
+test("the saved notes never hold a model's words or the key, even with AI notes shown", async () => {
+  const marked = JSON.parse(JSON.stringify(good).replace(/Send the/g, "MODELWORDS send the"));
+  marked.summary = "MODELWORDS summary";
+  const page = withExample(() => anthropicOk(marked));
+  await send(page);
+  assert.equal(page.get("notes-view").value, "ai");
+  page.click("download-saved");
+  const text = page.downloads[0].text;
+  assert.ok(!text.includes("MODELWORDS"));
+  assert.ok(!text.includes(MADE_UP));
+  assert.ok(!text.includes(KEY));
+  assert.equal(Timeline.read(text).record.steps.length, 5);
+});
+
+// The three saved files of the example, made the way a person would make them: one page for each call.
+function exampleFiles() {
+  return [{ title: Sample.TITLE, callDate: Sample.CALL_DATE, transcript: Sample.TRANSCRIPT }].concat(Sample.LATER_CALLS).map((call) => {
+    const page = openPage();
+    page.type("call-title", call.title);
+    page.type("call-date", call.callDate);
+    page.type("transcript", call.transcript);
+    page.tick("seller-1", true);
+    page.click("download-saved");
+    return page.downloads[0].text;
+  });
+}
+
+test("three saved files picked out of order give the three calls in date order, with the two steps no later call mentions marked", async () => {
+  const files = exampleFiles();
+  const page = openPage();
+  const read = await page.pick("timeline-files", [files[2], files[0], files[1]]);
+  assert.deepEqual(read, [0, 1, 2]);
+  assert.equal(page.text("timeline-summary"), "3 calls, from 2026-12-15 to 2027-01-12. 11 next steps, 5 objections and 3 open questions. 2 next steps from an earlier call are not mentioned in a later call, and 5 are mentioned again.");
+  assert.equal(page.text("timeline-note"), Timeline.NOTE);
+  assert.deepEqual(page.calls().map((call) => call.heading), [
+    "2026-12-15: Discovery call, Ostervane Outfitters (made-up example)",
+    "2026-12-22: Technical follow-up, Ostervane Outfitters (made-up example)",
+    "2027-01-12: Commercial review, Ostervane Outfitters (made-up example)",
+  ]);
+  assert.deepEqual(page.calls().map((call) => call.flags), [
+    ["Not mentioned in any of the 2 later calls. Looked for: introduce, rosalind."],
+    ["Not mentioned in the later call. Looked for: list, depot, manager."],
+    [],
+  ]);
+  assert.equal(page.calls()[0].items[0], '"I\'ll send the integration guide and a sample export by Friday."Ibrahim Castellane, 00:02:05Owner: Ibrahim Castellane. Due: 2026-12-18, said as "by Friday". Mentioned again in the call of 2026-12-22, which holds: integration, guide, sample, export.');
+  assert.deepEqual(page.calls().map((call) => call.items.length), [10, 6, 3]);
+  assert.equal(page.get("timeline-error").hidden, true);
+  assert.match(page.text("timeline-status"), /^3 files read\. Nothing was sent anywhere\.$/);
+  assert.equal(page.get("timeline-files").value, "");
+  assert.deepEqual(page.requests, []);
+});
+
+test("Load an example timeline shows the same timeline as the three saved files, and says it is made up", async () => {
+  const fromFiles = openPage();
+  await fromFiles.pick("timeline-files", exampleFiles());
+  const page = openPage();
+  page.click("timeline-example");
+  assert.deepEqual(page.calls(), fromFiles.calls());
+  assert.equal(page.text("timeline-summary"), fromFiles.text("timeline-summary"));
+  assert.match(page.text("timeline-status"), /are made up\.$/);
+  // The example leaves the transcript box and the notes alone.
+  assert.equal(page.get("transcript").value, "");
+  assert.equal(page.get("results-body").hidden, true);
+});
+
+test("picking more files adds them, and the same file picked again is used once", async () => {
+  const files = exampleFiles();
+  const page = openPage();
+  await page.pick("timeline-files", [files[1]]);
+  assert.equal(page.calls().length, 1);
+  assert.deepEqual(page.calls()[0].flags, []);
+  await page.pick("timeline-files", [files[0], files[1]]);
+  assert.equal(page.calls().length, 2);
+  assert.match(page.text("timeline-error"), /^1 file is the same as one already loaded and is used once\.$/);
+  // With only the second call to check against, two steps of the first are marked.
+  assert.deepEqual(page.calls()[0].flags, ["Not mentioned in the later call. Looked for: security.", "Not mentioned in the later call. Looked for: introduce, rosalind."]);
+});
+
+test("a file that is not a saved notes file is left out and named by its place, and the good ones are still used", async () => {
+  const files = exampleFiles();
+  const page = openPage();
+  const broken = files[1].replace('"version": 1,', '"version": 1, "extra": "<img src=x onerror=alert(1)>",');
+  await page.pick("timeline-files", [files[0], "Dana Whitlock: hello", broken, { size: Timeline.LIMITS.chars * 4 + 1, text: files[2] }, { size: 20, text: undefined }]);
+  assert.equal(page.calls().length, 1);
+  assert.equal(
+    page.text("timeline-error"),
+    "File 2 was not used. " + Timeline.MESSAGES.json + " File 3 was not used. " + Timeline.MESSAGES.shape + " File 4 was not used. " + Timeline.MESSAGES.large + " File 5 was not used. " + Timeline.MESSAGES.large
+  );
+  assert.doesNotMatch(page.everything(), /onerror|Dana Whitlock: hello/);
+});
+
+test("a file over the size cap is never read", async () => {
+  const page = openPage();
+  const read = await page.pick("timeline-files", [{ size: Timeline.LIMITS.chars * 4 + 1, text: exampleFiles()[0] }]);
+  assert.deepEqual(read, []);
+  assert.deepEqual(page.calls(), []);
+});
+
+test("hostile text in a saved file lands in the timeline as plain text only", async () => {
+  const record = Timeline.read(exampleFiles()[0]).record;
+  const hostile = '<img src=x onerror=alert(1)> <script>alert(2)</script> =HYPERLINK("https://evil.example/x") javascript:alert(3)';
+  record.title = hostile.slice(0, 80);
+  record.steps[0].quote = hostile;
+  record.steps[0].owner = "<b>Owner</b>";
+  record.objections[0].quote = hostile;
+  record.questions[0].reason = hostile;
+  const before = openPage().made.length;
+  const page = openPage();
+  await page.pick("timeline-files", [JSON.stringify(record)]);
+  assert.equal(page.calls().length, 1);
+  assert.ok(page.calls()[0].items[0].includes(hostile));
+  // Nothing but plain text nodes of the fixed kinds was made, with no link and no attribute set.
+  const added = page.made.slice(before);
+  assert.deepEqual([...new Set(added.map((node) => node.tagName))].sort(), ["div", "h3", "h4", "li", "p", "span", "ul"]);
+  added.forEach((node) => {
+    assert.deepEqual(node.attributes, {});
+    assert.equal(node.href, undefined);
+  });
+  assert.deepEqual(page.requests, []);
+  page.click("timeline-copy");
+  assert.doesNotMatch(page.copied[0], /<img|<script|https:\/\/evil|javascript:alert/);
+});
+
+test("more than 20 files are cut at 20 calls, and the page says how many were left out", async () => {
+  const files = Array.from({ length: 22 }, (_, i) => Timeline.serialize(Timeline.record({ title: "Call " + i, callDate: "2026-11-" + String(i + 1).padStart(2, "0") }, { steps: [] }, [{ text: "Plan number " + i }]).record));
+  const page = openPage();
+  const read = await page.pick("timeline-files", files);
+  // One more than the cap is read, so the page can say that some were left out.
+  assert.equal(read.length, 21);
+  assert.equal(page.calls().length, 20);
+  assert.match(page.text("timeline-error"), /^A timeline holds up to 20 calls, so 1 file was left out\.$/);
+});
+
+test("Copy the timeline as Markdown copies the timeline, and falls back to a read-only box", async () => {
+  const page = openPage();
+  page.click("timeline-example");
+  page.click("timeline-copy");
+  assert.equal(page.copied.length, 1);
+  assert.match(page.copied[0], /^# Deal timeline across calls\n/);
+  assert.equal(page.copied[0].match(/^  - \*\*Not mentioned in /gm).length, 2);
+  assert.match(page.text("timeline-status"), /^Timeline copied as Markdown\.$/);
+  const bare = openPage(null, true);
+  bare.click("timeline-example");
+  assert.equal(bare.get("timeline-copy-box").hidden, true);
+  bare.click("timeline-copy");
+  assert.equal(bare.get("timeline-copy-box").hidden, false);
+  assert.match(bare.get("timeline-copy-text").value, /^# Deal timeline across calls\n/);
+  assert.equal(bare.get("copy-box").hidden, true);
+});
+
+test("Clear the timeline and Clear everything both empty it", () => {
+  for (const id of ["timeline-clear", "clear"]) {
+    const page = openPage();
+    page.click("timeline-example");
+    assert.equal(page.calls().length, 3);
+    page.click(id);
+    assert.deepEqual(page.calls(), [], id);
+    assert.equal(page.get("timeline-summary").hidden, true, id);
+    assert.equal(page.get("timeline-copy").disabled, true, id);
+  }
+});
+
+test("the timeline, the saved notes and the field template make no request and use no model", async () => {
+  const page = withExample(() => anthropicOk(good));
+  page.type("api-key", KEY);
+  page.click("download-saved");
+  page.click("download-template");
+  page.click("timeline-example");
+  await page.pick("timeline-files", exampleFiles());
+  await page.pick("template-file", [Template.serialize(["Money"], [["budget"]])]);
+  page.click("timeline-copy");
+  assert.deepEqual(page.requests, []);
+  for (const file of page.downloads) assert.ok(!file.text.includes(KEY));
+  assert.ok(!page.copied[0].includes(KEY));
+});
+
+// ---- Masking before AI mode sends ----
+
+const WITH_CONTACTS = [
+  "[00:00:05] Maren Solvik: Thanks, Odette. What is the best address for the proposal?",
+  "[00:00:12] Odette Farnsby: Send it to odette.farnsby@ostervane.example, and copy Rosalind Achterberg on rosalind@ostervane.example.",
+  "[00:00:30] Odette Farnsby: My mobile is 555-0142, or the desk on (555) 010-0199. Dunmarrow quoted us $38,000.",
+  "[00:00:44] Maren Solvik: I'll send the proposal to odette.farnsby@ostervane.example by Friday.",
+].join("\n");
+const SECRETS = ["odette.farnsby@ostervane.example", "rosalind@ostervane.example", "555-0142", "010-0199", "Rosalind Achterberg", "Dunmarrow"];
+// A stand-in reply written from the masked turns, as a model would see them.
+const maskedReply = {
+  summary: "The buyer asked for the proposal at [EMAIL 1]. [WORD 2] is the rival.",
+  next_steps: [
+    { step: "Send the proposal to [EMAIL 1]", owner: "Maren Solvik", due: "2026-12-18", quote: "I'll send the proposal to [EMAIL 1] by Friday." },
+    { step: "Ring the mobile", owner: "Maren Solvik", due: "", quote: "I will ring you on [PHONE 1] tomorrow." },
+  ],
+  objections: [],
+  people: [{ name: "[WORD 1]", role: "copied on the proposal" }],
+  numbers: [{ label: "Rival quote", value: "$38,000", quote: "[WORD 2] quoted us $38,000." }],
+  field_updates: [{ field: "Next step", value: "Proposal to [EMAIL 1]", quote: "I'll send the proposal to [EMAIL 1] by Friday." }],
+  open_questions: ["Is [PHONE 2] the desk?"],
+};
+
+function withContacts(answer) {
+  const page = openPage(answer);
+  page.type("call-date", "2026-12-15");
+  page.type("transcript", WITH_CONTACTS);
+  page.tick("seller-1", true);
+  return page;
+}
+
+test("masking starts off, and with it off the preview says so and the body is sent as typed", () => {
+  const page = withContacts();
+  assert.equal(page.get("mask-on").checked, false);
+  page.click("ai-preview");
+  assert.match(page.text("ai-preview-mask"), /^Masking is off\./);
+  SECRETS.forEach((secret) => assert.ok(page.get("ai-preview-body").value.includes(secret), secret));
+});
+
+test("with masking off, the example's request body is exactly what it was before masking existed", () => {
+  const page = withExample();
+  page.click("ai-preview");
+  const turns = Ai.turnFields(page.context.CallNotesTranscript.parse(Sample.TRANSCRIPT).turns, []);
+  assert.equal(page.get("ai-preview-body").value, Ai.buildBody("anthropic", Ai.PROVIDERS.anthropic.defaultModel, { callDate: Sample.CALL_DATE, sellers: Sample.SELLERS, crmFields: Extract.defaultFields() }, turns));
+  assert.equal(page.get("ai-preview-body").value.length, 11114);
+});
+
+for (const provider of ["anthropic", "openai"]) {
+  test(`${provider}: with masking on, the preview shows the masked text and the request sent is exactly that preview`, async () => {
+    const page = withContacts(() => (provider === "anthropic" ? anthropicOk(maskedReply) : openaiOk(maskedReply)));
+    page.choose("provider", provider);
+    page.type("api-key", KEY);
+    page.tick("mask-on", true);
+    page.type("mask-terms", "Rosalind Achterberg, Dunmarrow");
+    page.click("ai-preview");
+    const previewed = page.get("ai-preview-body").value;
+    SECRETS.forEach((secret) => assert.ok(!previewed.toLowerCase().includes(secret.toLowerCase()), secret));
+    assert.ok(previewed.includes("Send it to [EMAIL 1], and copy [WORD 1] on [EMAIL 2]."));
+    assert.ok(previewed.includes("My mobile is [PHONE 1], or the desk on [PHONE 2]. [WORD 2] quoted us $38,000."));
+    assert.equal(
+      page.text("ai-preview-mask"),
+      "Masking is on. In this request 2 email addresses, 2 phone numbers and 2 listed words or phrases were replaced with placeholders. The body below is the masked text, and it is what is sent. " + Mask.NAMES_NOTE
+    );
+    assert.deepEqual(page.requests, []);
+    page.click("ai-send");
+    await page.settle();
+    assert.equal(page.requests.length, 1);
+    assert.equal(page.requests[0].init.body, previewed);
+    // Nothing in the whole request holds the real text: not the body, not a header, not the address.
+    const whole = JSON.stringify([page.requests[0].url, page.requests[0].init]).toLowerCase();
+    SECRETS.forEach((secret) => assert.ok(!whole.includes(secret.toLowerCase()), secret));
+  });
+}
+
+test("after a masked request the notes on the page show the real text, mapped back from the placeholders", async () => {
+  const page = withContacts(() => anthropicOk(maskedReply));
+  page.tick("mask-on", true);
+  page.type("mask-terms", "Rosalind Achterberg, Dunmarrow");
+  await send(page);
+  assert.deepEqual(page.items("section-steps"), ['Send the proposal to odette.farnsby@ostervane.example"I\'ll send the proposal to odette.farnsby@ostervane.example by Friday."Maren Solvik, 00:00:44Owner: Maren Solvik. Due: 2026-12-18.']);
+  assert.deepEqual(page.items("section-summary"), ["The buyer asked for the proposal at odette.farnsby@ostervane.example. Dunmarrow is the rival."]);
+  assert.deepEqual(page.items("section-people"), ["Rosalind Achterberg, copied on the proposal"]);
+  assert.deepEqual(page.items("section-numbers"), ['Rival quote$38,000"Dunmarrow quoted us $38,000."Odette Farnsby, 00:00:30']);
+  assert.deepEqual(page.items("section-questions"), ["Is (555) 010-0199 the desk?"]);
+  assert.deepEqual(page.rows()[0], ["Next step", "Proposal to odette.farnsby@ostervane.example", '"I\'ll send the proposal to odette.farnsby@ostervane.example by Friday."Maren Solvik, 00:00:44']);
+  // The quote the model made up is still shown apart, with the real number in place of its placeholder.
+  assert.deepEqual(page.apart(), ['Next stepRing the mobile"I will ring you on 555-0142 tomorrow."Owner: Maren Solvik. Due: not stated.' + "Not found in the transcript."]);
+  assert.match(page.text("notes-meta"), /Masking was on: 2 email addresses, 2 phone numbers and 2 listed words or phrases were sent as placeholders and are shown here as in the transcript\./);
+  assert.doesNotMatch(page.text("notes-sections") + page.text("notes-unverified"), /\[(EMAIL|PHONE|WORD) \d+\]/);
+});
+
+test("the email draft, the Markdown and the CSV of masked notes hold the real text and no placeholder", async () => {
+  const page = withContacts(() => anthropicOk(maskedReply));
+  page.tick("mask-on", true);
+  page.type("mask-terms", "Rosalind Achterberg, Dunmarrow");
+  await send(page);
+  assert.match(page.get("followup-text").value, /1\. Owner: Maren Solvik\. Due: 2026-12-18\. Said on the call: "I'll send the proposal to odette\.farnsby@ostervane\.example by Friday\."/);
+  page.click("copy-md");
+  page.click("download-csv");
+  for (const text of [page.get("followup-text").value, page.copied[0], page.downloads[0].text]) assert.doesNotMatch(text, /\[(EMAIL|PHONE|WORD) \d+\]|\\\[(EMAIL|PHONE|WORD)/);
+  assert.match(page.copied[0], /odette\.farnsby@<!-- -->ostervane\.example/);
+  assert.match(page.downloads[0].text, /Next step,Send the proposal to odette\.farnsby@ostervane\.example,,Maren Solvik,2026-12-18,/);
+});
+
+test("a speaker listed to be masked is sent as a placeholder everywhere, and shown by name afterwards", async () => {
+  const page = withContacts(() => anthropicOk(Object.assign({}, maskedReply, { people: [], numbers: [], next_steps: [maskedReply.next_steps[0]] })));
+  page.tick("mask-on", true);
+  page.type("mask-terms", "Maren Solvik, Odette Farnsby");
+  await send(page);
+  const body = page.requests[0].init.body;
+  assert.ok(!body.includes("Maren") && !body.includes("Solvik") && !body.includes("Farnsby"));
+  assert.deepEqual(page.sentTurns().map((turn) => turn.speaker), ["[WORD 1]", "[WORD 2]", "[WORD 2]", "[WORD 1]"]);
+  const prompt = page.sentBody().messages[0].content;
+  assert.deepEqual(JSON.parse(prompt.slice(prompt.indexOf("<sellers>") + 9, prompt.indexOf("</sellers>"))), ["[WORD 1]"]);
+  assert.match(page.items("section-steps")[0], /Maren Solvik, 00:00:44Owner: Maren Solvik\./);
+});
+
+for (const [name, change] of [
+  ["ticking masking", (page) => page.tick("mask-on", true)],
+  ["editing the extra words", (page) => page.type("mask-terms", "Dunmarrow")],
+]) {
+  test(`${name} after the preview removes it, so Send needs a fresh one`, async () => {
+    const page = withContacts(() => anthropicOk(maskedReply));
+    page.type("api-key", KEY);
+    page.click("ai-preview");
+    assert.equal(page.get("ai-preview-box").hidden, false);
+    change(page);
+    assert.equal(page.get("ai-preview-box").hidden, true);
+    assert.equal(page.get("ai-preview-body").value, "");
+    assert.equal(page.text("ai-preview-mask"), "");
+    page.click("ai-send");
+    await page.settle();
+    assert.deepEqual(page.requests, []);
+  });
+}
+
+test("a list of extra words that is not accepted stops the preview with masking on, so nothing is sent half masked", async () => {
+  const page = withContacts(() => anthropicOk(maskedReply));
+  page.type("api-key", KEY);
+  page.tick("mask-on", true);
+  page.type("mask-terms", "Dunmarrow, (a+)+$");
+  assert.equal(page.get("mask-error").hidden, false);
+  assert.match(page.text("mask-error"), /Nothing can be previewed with masking on until this list is fixed\.$/);
+  page.click("ai-preview");
+  assert.equal(page.get("ai-preview-box").hidden, true);
+  assert.equal(page.text("ai-error"), "Fix the list of extra things to mask first, or untick masking.");
+  page.click("ai-send");
+  await page.settle();
+  assert.deepEqual(page.requests, []);
+  page.type("mask-terms", "Dunmarrow");
+  assert.equal(page.get("mask-error").hidden, true);
+  page.click("ai-preview");
+  assert.equal(page.get("ai-preview-box").hidden, false);
+});
+
+test("masking does not detect a name in running text, and the page says so before anything is sent", () => {
+  const page = withContacts();
+  page.tick("mask-on", true);
+  page.click("ai-preview");
+  assert.ok(page.get("ai-preview-body").value.includes("Rosalind Achterberg"));
+  assert.match(page.text("ai-preview-mask"), /Names in running text are not detected\./);
+  assert.match(html.replace(/\s+/g, " "), /Names in running text are not detected\. A person, a company or a product named in a turn is sent as it stands unless you list it here\./);
+});
+
+test("the extra words to mask are never sent themselves, and neither is the map of placeholders", async () => {
+  const page = withContacts(() => anthropicOk(maskedReply));
+  page.tick("mask-on", true);
+  page.type("mask-terms", "Dunmarrow, zebrafinch");
+  await send(page);
+  const whole = JSON.stringify(page.requests[0].init).toLowerCase();
+  assert.ok(!whole.includes("zebrafinch") && !whole.includes("dunmarrow") && !whole.includes("original") && !whole.includes("entries"));
+});
+
+test("a reply cannot use a placeholder to pull text the page never masked, or to run anything", async () => {
+  const hostile = Object.assign({}, maskedReply, {
+    summary: "[EMAIL 99] [WORD 0] [KEY 1] [EMAIL 1]<img src=x onerror=alert(1)>",
+    next_steps: [],
+    people: [],
+    numbers: [],
+    field_updates: [],
+    open_questions: ["[EMAIL 1]".repeat(40)],
+  });
+  const page = withContacts(() => anthropicOk(hostile));
+  page.tick("mask-on", true);
+  await send(page);
+  assert.deepEqual(page.items("section-summary"), ["[EMAIL 99] [WORD 0] [KEY 1] odette.farnsby@ostervane.example<img src=x onerror=alert(1)>"]);
+  assert.ok(!page.everything().includes(KEY));
+  // A reply is cut to its fixed length before anything is put back, so what is put back is bounded too.
+  assert.match(page.items("section-questions")[0], /^(odette\.farnsby@ostervane\.example){26}\[EMAIL\.\.\.$/);
+});
+
+test("Clear everything unticks masking and empties the extra words", async () => {
+  const page = withContacts();
+  page.tick("mask-on", true);
+  page.type("mask-terms", "Dunmarrow, (a+)+$");
+  page.click("clear");
+  assert.equal(page.get("mask-on").checked, false);
+  assert.equal(page.get("mask-terms").value, "");
+  assert.equal(page.get("mask-error").hidden, true);
+  page.type("transcript", WITH_CONTACTS);
+  page.click("ai-preview");
+  assert.match(page.text("ai-preview-mask"), /^Masking is off\./);
 });

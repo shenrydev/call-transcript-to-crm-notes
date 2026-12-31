@@ -770,3 +770,26 @@ legend {
     font-size: 7.5pt;
   }
 }
+
+/* The two file fields, and the deal timeline. */
+input[type="file"] {
+  display: block;
+  max-width: 100%;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.timeline-call {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.timeline-call h4 {
+  margin: 1.1rem 0 0.5rem;
+}
+
+#timeline-summary {
+  margin-top: 1.25rem;
+}

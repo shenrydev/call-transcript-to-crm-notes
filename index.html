@@ -114,9 +114,28 @@
             <p class="help" id="fields-help">
               Use the names of the fields in your own CRM. The starting list is an example to edit.
               Up to 12 fields. The rules can fill three of them: Next step, Next step date and Budget stated.
+              To give a field a rule of its own, add a colon and the words to look for after its
+              name, as in "Sign-off: sign off, approves". That field is then filled with the first
+              line that holds one of its words, quoted as said, and it is marked "needs a model or
+              a person" when none of them are found. Up to 12 words or short phrases for a field.
+              The words stay in this page. Only the field names are sent in AI mode.
             </p>
           </div>
           <p id="fields-error" class="error" role="alert" hidden></p>
+          <div class="field">
+            <label for="template-file">Load a field template (.json) saved from this page</label>
+            <input id="template-file" type="file" accept=".json,application/json" aria-describedby="template-help" />
+            <p class="help" id="template-help">
+              A field template is your own field list and its words as a small file, so you can
+              keep a list you use often and load it again. No list is built in beyond the starting
+              example. A file is read only when you pick it, it is checked part by part, and one
+              with anything unexpected in it is not used. Loading one replaces the field list above.
+            </p>
+          </div>
+          <div class="actions">
+            <button type="button" id="download-template" class="button">Download field template (.json)</button>
+            <span id="template-status" class="help" role="status"></span>
+          </div>
           <div class="actions">
             <button type="button" id="reset-words" class="button">Reset to the starting lists</button>
           </div>
@@ -164,8 +183,10 @@
             <button type="button" id="download-md" class="button">Download .md</button>
             <button type="button" id="download-csv" class="button">Download CSV</button>
             <button type="button" id="print" class="button">Print</button>
+            <button type="button" id="download-saved" class="button">Download saved notes (.json)</button>
             <span id="copy-status" class="help" role="status"></span>
           </div>
+          <p id="saved-error" class="error no-print" role="alert" hidden></p>
           <div id="copy-box" class="copy-box no-print" hidden>
             <label for="copy-text" id="copy-box-label">Copy this text</label>
             <textarea id="copy-text" rows="8" readonly spellcheck="false"></textarea>
@@ -175,6 +196,13 @@
             under "Not found in the transcript". A cell that starts like a formula gets a leading
             apostrophe, so a spreadsheet shows it as text. The talk time table is added below
             them, after an empty row. The email draft is not in the CSV.
+          </p>
+          <p class="help no-print">
+            The saved notes file is for the deal timeline in section 5. It always holds what the
+            rules found, never what a model wrote: the call name, the call date, the next steps,
+            the objections and the open questions, each quoted as said, and a list of the distinct
+            words of the call. It needs the date of the call. It is a file on your device that
+            holds other people's words, so keep it as carefully as the transcript.
           </p>
           <p class="help no-print">
             There is no link to share these notes. A transcript holds other people's words, so it is
@@ -266,6 +294,28 @@
           </div>
           <div id="turn-list" class="turns" hidden></div>
         </fieldset>
+        <fieldset class="columns">
+          <legend>Masking before anything is sent (optional)</legend>
+          <label for="mask-on" class="check">
+            <input id="mask-on" type="checkbox" aria-describedby="mask-help" />
+            <span>Replace email addresses and phone numbers with placeholders in what is sent</span>
+          </label>
+          <div class="field">
+            <label for="mask-terms">Extra words to replace, such as a person or a company, with commas between them</label>
+            <textarea id="mask-terms" rows="2" spellcheck="false" autocomplete="off" aria-describedby="mask-help"></textarea>
+          </div>
+          <p id="mask-error" class="error" role="alert" hidden></p>
+          <p class="help" id="mask-help">
+            With this ticked, each email address, each phone number and each word you list is
+            replaced with a placeholder such as [EMAIL 1], [PHONE 1] or [WORD 1] in the turns, the
+            speaker names, the seller names and the field names. The preview shows the masked text,
+            because the preview is what is sent. When the reply comes back, the placeholders are
+            mapped back to the real text on this page, and the real text is never sent.
+            Names in running text are not detected. A person, a company or a product named in a turn
+            is sent as it stands unless you list it here. Email addresses and phone numbers are found
+            by pattern, so one written in an unusual way can be missed. Read the preview before you send it.
+          </p>
+        </fieldset>
         <div class="actions">
           <button type="button" id="ai-preview" class="button">Preview what will be sent</button>
         </div>
@@ -274,6 +324,7 @@
         <div id="ai-preview-box" class="preview" hidden>
           <p class="body" id="ai-preview-count"></p>
           <p class="body" id="ai-preview-what"></p>
+          <p class="body" id="ai-preview-mask"></p>
           <label for="ai-preview-body">The exact request body</label>
           <textarea id="ai-preview-body" rows="14" readonly spellcheck="false"></textarea>
           <div class="actions">
@@ -282,6 +333,42 @@
           </div>
         </div>
         <p id="ai-progress" class="body" role="status"></p>
+      </section>
+
+      <section id="timeline" class="panel" aria-labelledby="timeline-title">
+        <h2 id="timeline-title">5. Deal timeline across calls (optional)</h2>
+        <div class="no-print">
+          <p class="body">
+            Load the saved notes files of several calls on one deal and see their next steps, with
+            owners and due dates, their objections and their open questions in order of call date.
+            A next step from an earlier call that no later call mentions is marked. This part is
+            built by fixed rules only. No model is used and nothing is sent anywhere.
+          </p>
+          <div class="field">
+            <label for="timeline-files">Saved notes files (.json) from this page, up to 20</label>
+            <input id="timeline-files" type="file" accept=".json,application/json" multiple aria-describedby="timeline-help" />
+            <p class="help" id="timeline-help">
+              To make a file, press "Download saved notes (.json)" under the notes of each call.
+              A file is read only when you pick it, it stays in this page, and it is checked part by
+              part: one with anything unexpected in it is not used. Picking more files adds them
+              to the timeline. A file's name is never read.
+            </p>
+          </div>
+          <div class="actions">
+            <button type="button" id="timeline-example" class="button">Load an example timeline</button>
+            <button type="button" id="timeline-copy" class="button" disabled>Copy the timeline as Markdown</button>
+            <button type="button" id="timeline-clear" class="button">Clear the timeline</button>
+            <span id="timeline-status" class="help" role="status"></span>
+          </div>
+          <p id="timeline-error" class="error" role="alert" hidden></p>
+          <div id="timeline-copy-box" class="copy-box" hidden>
+            <label for="timeline-copy-text">Copy this timeline</label>
+            <textarea id="timeline-copy-text" rows="8" readonly spellcheck="false"></textarea>
+          </div>
+        </div>
+        <p id="timeline-summary" class="headline" hidden></p>
+        <p id="timeline-note" class="help" hidden></p>
+        <div id="timeline-body"></div>
       </section>
 
       <section id="how" class="panel" aria-labelledby="how-title">
@@ -329,6 +416,12 @@
             sentence that holds the word budget. Every other field is marked "needs a model or a person".
           </li>
           <li>
+            <strong>A field with words of its own.</strong> A field you gave words to is filled with
+            the first line, from any speaker, that holds one of them at the start of a word. The
+            suggested value is that line as said. Such a field is marked "needs a model or a person"
+            when none of its words are found, and the three rules above do not apply to it.
+          </li>
+          <li>
             <strong>Judgement sections.</strong> The call summary is marked "needs a model or a
             person" in the rules-only notes. The rules never write it.
           </li>
@@ -337,6 +430,20 @@
             one turn you sent, ignoring capitals, line breaks, extra spaces and the kind of
             quote mark or dash. A changed word fails. A quote under 8 characters is too short to check and
             fails. A person passes only if the name is in the transcript too.
+          </li>
+          <li>
+            <strong>Masking.</strong> With masking on, the page looks for email addresses, for runs
+            of 7 to 15 digits written the way a phone number is, and for the words you list as whole
+            words in any capitals. Each one is replaced with a numbered placeholder, and the same
+            text gets the same placeholder everywhere. Quotes are checked against the masked turns
+            that were sent, and then every placeholder in the notes is put back to the real text.
+          </li>
+          <li>
+            <strong>The deal timeline.</strong> Calls are put in order of call date. A next step's
+            key words are its words of four letters or more, without a final "s" and without a
+            fixed list of common words. The step counts as mentioned again when one later call holds
+            two of its key words, or its only one. With no later call loaded, or no key word in the
+            line, it is not checked. A simple word check, not a reading of the calls.
           </li>
         </ul>
       </section>
@@ -360,6 +467,16 @@
           </li>
           <li>A model can be wrong, can be steered by text in a transcript, and may answer differently each time.</li>
           <li>AI mode makes one request for a set of notes, with a two minute limit, and costs whatever your provider charges.</li>
+          <li>
+            Masking does not detect names in running text, and it can miss an email address or a
+            phone number written in an unusual way. A long run of digits that is not a phone number
+            can be masked too.
+          </li>
+          <li>
+            The timeline can miss a next step that was talked about in other words, and it can count
+            one as mentioned when its words came up for another reason. A saved notes file holds at
+            most the first 4,000 distinct words of a call, and a timeline holds up to 20 calls.
+          </li>
           <li>
             Nothing is saved by the page. Reload it and the transcript, the notes and the key are
             gone, unless you copied or downloaded the notes.
@@ -389,6 +506,9 @@
     <script src="csv.js"></script>
     <script src="talk.js"></script>
     <script src="followup.js"></script>
+    <script src="timeline.js"></script>
+    <script src="template.js"></script>
+    <script src="mask.js"></script>
     <script src="ai.js"></script>
     <script src="net.js"></script>
     <script src="app.js"></script>

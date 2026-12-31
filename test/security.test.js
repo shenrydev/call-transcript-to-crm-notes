@@ -7,8 +7,8 @@ const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
-const scripts = ["guard.js", "transcript.js", "dates.js", "extract.js", "sample.js", "verify.js", "notes.js", "report.js", "csv.js", "talk.js", "followup.js", "ai.js", "net.js", "app.js"];
-const pure = ["transcript.js", "dates.js", "extract.js", "sample.js", "verify.js", "notes.js", "report.js", "csv.js", "talk.js", "followup.js", "ai.js"];
+const scripts = ["guard.js", "transcript.js", "dates.js", "extract.js", "sample.js", "verify.js", "notes.js", "report.js", "csv.js", "talk.js", "followup.js", "timeline.js", "template.js", "mask.js", "ai.js", "net.js", "app.js"];
+const pure = ["transcript.js", "dates.js", "extract.js", "sample.js", "verify.js", "notes.js", "report.js", "csv.js", "talk.js", "followup.js", "timeline.js", "template.js", "mask.js", "ai.js"];
 const html = read("index.html");
 const Ai = require("../ai.js");
 const Sample = require("../sample.js");
@@ -419,7 +419,10 @@ test("the draft leaves the page one way only: the copy button, through the one c
   assert.match(app, /var draft = shownNotes\(\)\.followUp;\s*if \(draft\.empty\) return;\s*copyText\(draft\.text, "Email draft copied\. Nothing was sent\.", "Copy this email draft", "followup-status"\);/);
   assert.equal(app.match(/draft\.text/g).length, 2);
   assert.match(app, /byId\("followup-text"\)\.value = draft\.text;/);
-  assert.equal(app.match(/copyText\(/g).length, 3);
+  // The helper, the notes, the draft and the deal timeline, which holds no draft.
+  assert.equal(app.match(/copyText\(/g).length, 4);
+  assert.match(app, /copyText\(Timeline\.markdown\(Timeline\.build\(timelineRecords\), Report\.escapeMarkdown\), /);
+  assert.doesNotMatch(read("timeline.js"), /followUp|draft/i);
 });
 
 test("the draft builder is never given a model's reply, only checked notes, the sent turns and the rule modules", () => {
@@ -464,6 +467,47 @@ test("the docs say the draft is rule-built, copy only, and that the page never s
   for (const text of [readme, security, page]) assert.doesNotMatch(text, /talk[- ]time (benchmark|target)|ideal (talk|share)|should (talk|listen)|talk[- ]to[- ]listen ratio of/i);
 });
 
+test("the page and the docs say what masking does, that the preview is what is sent, and that names in running text are not detected", () => {
+  const readme = read("README.md").replace(/\s+/g, " ");
+  const security = read("SECURITY.md").replace(/\s+/g, " ");
+  const page = html.replace(/\s+/g, " ");
+  for (const text of [readme, security, page]) assert.match(text, /Names in running text are not detected/i);
+  assert.match(page, /The preview shows the masked text, because the preview is what is sent\./);
+  assert.match(page, /the placeholders are mapped back to the real text on this page, and the real text is never sent\./);
+  assert.match(page, /is sent as it stands unless you list it here\./);
+  assert.match(readme, /The preview shows the masked text, because the preview is what is sent/);
+  assert.match(security, /so the preview is what is sent/);
+  assert.match(security, /It does not make a transcript anonymous\./);
+  assert.match(read("mask.js"), /var NAMES_NOTE =\s*"Names in running text are not detected\./);
+  // Masking is an option that starts off: the box is not ticked in the page.
+  assert.match(html, /<input id="mask-on" type="checkbox" aria-describedby="mask-help" \/>/);
+  for (const text of [readme, security, page]) assert.doesNotMatch(text, /\banonymi[sz]e[sd]?\b|removes all personal|fully masked|guarantee/i);
+});
+
+test("the page and the docs say the timeline and the field rules use no model, and what a saved file holds", () => {
+  const readme = read("README.md").replace(/\s+/g, " ");
+  const security = read("SECURITY.md").replace(/\s+/g, " ");
+  const page = html.replace(/\s+/g, " ");
+  assert.match(page, /This part is built by fixed rules only\. No model is used and nothing is sent anywhere\./);
+  assert.match(page, /It always holds what the rules found, never what a model wrote/);
+  assert.match(page, /A simple word check, not a reading of the calls\./);
+  assert.match(page, /it is marked "needs a model or a person" when none of them are found/);
+  assert.match(page, /The words stay in this page\. Only the field names are sent in AI mode\./);
+  assert.match(page, /A file's name is never read\./);
+  assert.match(readme, /Rules only, no model\./);
+  assert.match(readme, /No named framework is built in\./);
+  assert.match(readme, /The page reads a file only when you pick one, and only two kinds, both made by this page/);
+  assert.match(security, /The page reads a file only when you pick one in one of two file fields/);
+  assert.match(security, /It never holds a model's words, the key, your word lists or the transcript in order\./);
+  // The old promise is gone from every doc, since it is no longer true.
+  for (const text of [readme, security, page]) assert.doesNotMatch(text, /reads no file/);
+});
+
+test("the source list in SECURITY.md is the list of files the page loads", () => {
+  const listed = read("SECURITY.md").match(/It is eighteen small files: ([^\n]+?)\. Search/)[1].split(", ").map((name) => name.replace(/`/g, ""));
+  assert.deepEqual(listed.slice().sort(), ["index.html"].concat(scripts).sort());
+});
+
 // ---- Nothing is kept, and nothing is read from the address ----
 
 test("the page never reads or writes its own address, so a transcript cannot end up in a link", () => {
@@ -496,13 +540,13 @@ test("the only attributes a script sets are a fixed, harmless two", () => {
 test("the only elements a script makes are a fixed, harmless few, and one link for a download", () => {
   const app = read("app.js");
   const tags = [...new Set([...app.matchAll(/(?:make|createElement)\(\s*"([a-z0-9]+)"/g)].map((m) => m[1]))].sort();
-  assert.deepEqual(tags, ["a", "div", "h3", "input", "label", "li", "option", "p", "span", "strong", "table", "tbody", "td", "textarea", "th", "thead", "tr", "ul"]);
+  assert.deepEqual(tags, ["a", "div", "h3", "h4", "input", "label", "li", "option", "p", "span", "strong", "table", "tbody", "td", "textarea", "th", "thead", "tr", "ul"]);
   // One helper makes every element, from a name written in the code.
   assert.deepEqual(app.match(/(?:make|createElement)\(\s*[^"\s][^)]*\)/g), ["make(tag, className, text)", "createElement(tag)"]);
   assert.equal(app.match(/make\("a"/g).length, 1);
 });
 
-test("the only link a script makes is to a file it just built, saved under one of two fixed names", () => {
+test("the only link a script makes is to a file it just built, saved under one of four fixed names", () => {
   const app = read("app.js");
   assert.deepEqual(app.match(/\.href = [^;]+;/g), [".href = url;"]);
   assert.match(app, /var url = URL\.createObjectURL\(blob\);/);
@@ -511,12 +555,19 @@ test("the only link a script makes is to a file it just built, saved under one o
   assert.match(app, /var CSV_NAME = Csv\.FILE_NAME;/);
   assert.match(read("report.js"), /var FILE_NAME = "call-transcript-to-crm-notes\.md";/);
   assert.match(read("csv.js"), /var FILE_NAME = "call-transcript-to-crm-notes\.csv";/);
-  // The helper, and one call for each of the two files. Both names are constants.
-  assert.equal(app.match(/saveFile\(/g).length, 3);
+  assert.match(app, /var SAVED_NAME = Timeline\.FILE_NAME;/);
+  assert.match(app, /var TEMPLATE_NAME = Template\.FILE_NAME;/);
+  assert.match(read("timeline.js"), /var FILE_NAME = "call-transcript-to-crm-notes-saved\.json";/);
+  assert.match(read("template.js"), /var FILE_NAME = "call-transcript-to-crm-notes-fields\.json";/);
+  // The helper, and one call for each of the four files. Every name is a constant.
+  assert.equal(app.match(/saveFile\(/g).length, 5);
+  assert.deepEqual(app.match(/saveFile\([^\n]*?, "[a-z\/;=-]+8", ([A-Z_]+), /g).map((call) => call.match(/([A-Z_]+), $/)[1]), ["SAVED_NAME", "TEMPLATE_NAME", "MD_NAME", "CSV_NAME"]);
   assert.equal(app.match(/new Blob\(/g).length, 1);
   assert.match(app, /link\.download = fileName;/);
   assert.match(app, /saveFile\(Report\.buildMarkdown\(shownNotes\(\)\), "text\/markdown;charset=utf-8", MD_NAME, /);
   assert.match(app, /saveFile\(Csv\.build\(shownNotes\(\)\), "text\/csv;charset=utf-8", CSV_NAME, /);
+  assert.match(app, /saveFile\(Timeline\.serialize\(made\.record\), "application\/json;charset=utf-8", SAVED_NAME, /);
+  assert.match(app, /saveFile\(Template\.serialize\(crmFields, fieldRules\), "application\/json;charset=utf-8", TEMPLATE_NAME, /);
 });
 
 test("every cell of the CSV goes through the one function that neutralizes a formula", () => {
@@ -530,9 +581,67 @@ test("every cell of the CSV goes through the one function that neutralizes a for
   for (const start of ["=", "+", "-", "@", "\t=", " ="]) assert.equal(Csv.serialize([[start + "1+1"]]).charAt(0), "'", JSON.stringify(start));
 });
 
-test("the page reads no file at all: there is no file field, no file reader and no drop target", () => {
-  for (const name of scripts) assert.doesNotMatch(read(name), /FileReader|readAsText|readAsDataURL|readAsArrayBuffer|\.arrayBuffer\(|\.stream\(|webkitRelativePath|showOpenFilePicker|DataTransfer|["']drop["']|\.files\b/, name);
-  assert.doesNotMatch(html, /type="file"/);
+test("the page reads a file only when one is picked in one of two file fields: no file reader, no drop target, no picker of its own", () => {
+  // Narrowed for the saved notes file and the field template. Everything
+  // that was banned still is, except a file field and the list of files it holds.
+  for (const name of scripts) assert.doesNotMatch(read(name), /FileReader|readAsText|readAsDataURL|readAsArrayBuffer|\.arrayBuffer\(|\.stream\(|webkitRelativePath|showOpenFilePicker|showDirectoryPicker|DataTransfer|["']drop["']|dragover|getAsFile|\.slice\(\s*0\s*,\s*file/, name);
+  for (const name of scripts.filter((item) => item !== "app.js")) assert.doesNotMatch(read(name), /\.files\b|\bFile\b|\bBlob\b/, name);
+  const fields = [...html.matchAll(/<input[^>]*type="file"[^>]*>/g)].map((m) => m[0]);
+  assert.deepEqual(fields, [
+    '<input id="template-file" type="file" accept=".json,application/json" aria-describedby="template-help" />',
+    '<input id="timeline-files" type="file" accept=".json,application/json" multiple aria-describedby="timeline-help" />',
+  ]);
+  fields.forEach((field) => assert.doesNotMatch(field, /webkitdirectory|capture|\sname=/));
+  const app = read("app.js");
+  // One place reads the list of picked files, and one call reads a file's text.
+  assert.deepEqual(app.match(/[\w.]+\.files\b/g), ["input.files"]);
+  assert.deepEqual(app.match(/\bfile\.\w+/g), ["file.size", "file.size", "file.text", "file.text"]);
+  // A file's name, kind and date are never read: only its size and its text.
+  assert.doesNotMatch(app, /lastModified|\bfile\.(name|type)\b/);
+  assert.equal(app.match(/readPicked\(/g).length, 3);
+  assert.match(app, /readPicked\(byId\("template-file"\), 1, Template\.LIMITS\.chars \* 4, /);
+  assert.match(app, /readPicked\(byId\("timeline-files"\), Timeline\.LIMITS\.calls \+ 1, Timeline\.LIMITS\.chars \* 4, /);
+  // The field is emptied once its files are read.
+  assert.match(app, /input\.value = "";\s*done\(texts\);/);
+});
+
+test("the text of a picked file goes to the one module that checks it, and is parsed nowhere else", () => {
+  const app = read("app.js");
+  assert.match(app, /Template\.read\(texts\[0\], Extract\)/);
+  assert.match(app, /Timeline\.read\(text\)/);
+  assert.equal(app.match(/Template\.read\(/g).length, 1);
+  assert.equal(app.match(/Timeline\.read\(/g).length, 1);
+  for (const name of scripts.filter((item) => !["ai.js", "timeline.js", "template.js"].includes(item))) assert.doesNotMatch(read(name), /JSON\.parse/, name);
+  for (const name of ["timeline.js", "template.js"]) {
+    const code = read(name);
+    assert.equal(code.match(/JSON\.parse\(/g).length, 1, name);
+    assert.match(code, /try \{\s*value = JSON\.parse\(text\);\s*\} catch \(error\) \{\s*return \{ ok: false, message: MESSAGES\.json \};\s*\}/, name);
+    // A file's own words never go into a message.
+    assert.doesNotMatch(code, /message: [^M"]/, name);
+  }
+});
+
+test("the saved notes file is built from what the rules found, never from a model's notes", () => {
+  const app = read("app.js");
+  assert.deepEqual(app.match(/Timeline\.record\([^;]*\);/g), ["Timeline.record(now, rulesFound(now), parsed.turns);", "Timeline.record({ title: call.title, callDate: call.callDate }, found, read.turns);"]);
+  const saver = app.slice(app.indexOf("function saveNotes()"), app.indexOf("function timelineItem("));
+  assert.doesNotMatch(saver, /aiNotes|shownNotes|reply|apiKey|view\b/);
+  assert.doesNotMatch(read("timeline.js").replace(/\/\/.*$/gm, ""), /apiKey|\bmodel\b(?! was| is| takes)/);
+});
+
+test("masking is worked out by one module, covers everything from the page that is sent, and the real text never reaches the request", () => {
+  const app = read("app.js");
+  assert.equal(app.match(/Mask\.apply\(/g).length, 1);
+  assert.match(app, /var made = Mask\.apply\(plan\.turns, plan\.input, maskTerms\);\s*if \(!made\.ok\) return \{ ok: false, message: made\.message \};\s*plan\.turns = made\.turns;\s*plan\.input = made\.input;\s*plan\.fields = made\.input\.crmFields\.slice\(\);\s*plan\.masked = made;/);
+  assert.match(app, /return byId\("mask-on"\)\.checked \? maskedPlan\(plan\) : plan;/);
+  // A list of extra words that is not accepted stops the preview. It is never quietly dropped.
+  assert.match(app, /if \(maskTerms === null\) return \{ ok: false, message: /);
+  // The entries that map a placeholder back are used in one place, after the checks, and are never sent.
+  assert.deepEqual(app.match(/[^\n]*\.entries\b[^\n]*/g).map((line) => line.trim()), ["aiNotes = Mask.restore(aiNotes, plan.masked.entries);"]);
+  assert.ok(app.indexOf("aiNotes = Notes.fromAi(") < app.indexOf("aiNotes = Mask.restore("));
+  assert.ok(app.indexOf("aiNotes.followUp = FollowUp.fromAi(") < app.indexOf("aiNotes = Mask.restore("));
+  for (const name of ["ai.js", "net.js"]) assert.doesNotMatch(read(name), /mask|placeholder|entries/i, name);
+  assert.doesNotMatch(read("mask.js"), /new RegExp|RegExp\(/);
 });
 
 test("the page writes to the clipboard when asked and never reads it", () => {
@@ -544,7 +653,7 @@ test("the Markdown and the CSV are built from the notes alone and are never give
   const app = read("app.js");
   assert.deepEqual(app.match(/Report\.buildMarkdown\([^;]*\)/g).map((call) => call.slice(0, 34)), ["Report.buildMarkdown(shownNotes())", "Report.buildMarkdown(shownNotes())"]);
   assert.deepEqual(app.match(/Csv\.build\([^;]*?\)\)/g), ["Csv.build(shownNotes())"]);
-  for (const name of ["report.js", "csv.js", "notes.js", "verify.js", "extract.js", "transcript.js", "dates.js", "sample.js", "talk.js", "followup.js"]) assert.doesNotMatch(read(name).replace(/\/\/.*$/gm, ""), /apiKey|\bkey\b/i, name);
+  for (const name of ["report.js", "csv.js", "notes.js", "verify.js", "extract.js", "transcript.js", "dates.js", "sample.js", "talk.js", "followup.js", "template.js", "mask.js"]) assert.doesNotMatch(read(name).replace(/\/\/.*$/gm, ""), /apiKey|\bkey\b/i, name);
 });
 
 test("the page itself links to three fixed places, each with rel noopener", () => {
@@ -595,6 +704,7 @@ test("the list of files in the project is pinned", () => {
     "followup.js",
     "guard.js",
     "index.html",
+    "mask.js",
     "net.js",
     "notes.js",
     "package.json",
@@ -603,11 +713,13 @@ test("the list of files in the project is pinned", () => {
     "screenshot.png",
     "style.css",
     "talk.js",
+    "template.js",
     "test/ai.test.js",
     "test/csv.test.js",
     "test/dates.test.js",
     "test/extract.test.js",
     "test/followup.test.js",
+    "test/mask.test.js",
     "test/net.test.js",
     "test/notes.test.js",
     "test/page.test.js",
@@ -615,8 +727,11 @@ test("the list of files in the project is pinned", () => {
     "test/sample.test.js",
     "test/security.test.js",
     "test/talk.test.js",
+    "test/template.test.js",
+    "test/timeline.test.js",
     "test/transcript.test.js",
     "test/verify.test.js",
+    "timeline.js",
     "transcript.js",
     "verify.js",
   ]);
@@ -705,10 +820,10 @@ test("the styles set no fixed width that could push a narrow screen sideways, an
 
 test("every control on the page has a label, and every button has words on it", () => {
   const ids = [...html.matchAll(/<(?:input|select|textarea)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ["call-title", "call-date", "transcript", "commitment-words", "objection-words", "look-for", "crm-fields", "notes-view", "followup-text", "copy-text", "provider", "model", "api-key", "range-from", "range-to", "ai-preview-body"]);
+  assert.deepEqual(ids, ["call-title", "call-date", "transcript", "commitment-words", "objection-words", "look-for", "crm-fields", "template-file", "notes-view", "followup-text", "copy-text", "provider", "model", "api-key", "range-from", "range-to", "mask-on", "mask-terms", "ai-preview-body", "timeline-files", "timeline-copy-text"]);
   ids.forEach((id) => assert.match(html, new RegExp(`<label for="${id}"`), `${id} has no label`));
   const buttons = [...html.matchAll(/<button\b[^>]*>([^<]*)<\/button>/g)];
-  assert.equal(buttons.length, 15);
+  assert.equal(buttons.length, 20);
   buttons.forEach((m) => {
     assert.ok(m[1].trim().length > 3, m[0]);
     assert.match(m[0], /type="button"/);
