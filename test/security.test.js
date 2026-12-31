@@ -600,7 +600,10 @@ test("the page reads a file only when one is picked in one of two file fields: n
   assert.doesNotMatch(app, /lastModified|\bfile\.(name|type)\b/);
   assert.equal(app.match(/readPicked\(/g).length, 3);
   assert.match(app, /readPicked\(byId\("template-file"\), 1, Template\.LIMITS\.chars \* 4, /);
-  assert.match(app, /readPicked\(byId\("timeline-files"\), Timeline\.LIMITS\.calls \+ 1, Timeline\.LIMITS\.chars \* 4, /);
+  // The timeline reads files only while it has room: the count it may use is the cap less the calls it holds.
+  assert.match(app, /readPicked\(\s*byId\("timeline-files"\),\s*Timeline\.LIMITS\.calls - timelineRecords\.length,\s*Timeline\.LIMITS\.chars \* 4,\s/);
+  // A file past that count is not read: its text is asked for only after this check.
+  assert.match(app, /if \(each && used >= most\) \{\s*take\(undefined\);\s*return;\s*\}\s*file\.text\(\)\.then\(/);
   // The field is emptied once its files are read.
   assert.match(app, /input\.value = "";\s*done\(texts\);/);
 });
@@ -642,6 +645,9 @@ test("masking is worked out by one module, covers everything from the page that 
   assert.ok(app.indexOf("aiNotes.followUp = FollowUp.fromAi(") < app.indexOf("aiNotes = Mask.restore("));
   for (const name of ["ai.js", "net.js"]) assert.doesNotMatch(read(name), /mask|placeholder|entries/i, name);
   assert.doesNotMatch(read("mask.js"), /new RegExp|RegExp\(/);
+  // A turn cut short by a cap has its end taken off before it is masked, so no half of anything is masked as if it were whole.
+  assert.match(app, /var whole = Mask\.trimTurns\(plan\.turns, maskTerms, cutTurns\(plan\.turns\)\);\s*if \(whole\.turns\.length === 0\) return \{ ok: false, message: [^\n]*\};\s*plan\.turns = whole\.turns;\s*plan\.trimmed = whole\.trimmed;\s*var made = Mask\.apply\(/);
+  assert.equal(app.match(/Mask\.trimTurns\(/g).length, 1);
 });
 
 test("the page writes to the clipboard when asked and never reads it", () => {

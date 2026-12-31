@@ -283,3 +283,24 @@ test("the Markdown of the example, which holds no @, is unchanged by that rule",
   assert.ok(!md.includes("@"));
   assert.equal(md.split("\n").length, 92);
 });
+
+const handles = [
+  ["a handle with an accented first letter", "ask @\u00e9mile about it", "ask @<!-- -->\u00e9mile about it"],
+  ["a handle in Greek", "@\u03a9mega", "@<!-- -->\u03a9mega"],
+  ["a handle in Cyrillic", "cc @\u043e\u043b\u044c\u0433\u0430", "cc @<!-- -->\u043e\u043b\u044c\u0433\u0430"],
+  ["a handle that starts with a digit of another script", "@\u0663abc", "@<!-- -->\u0663abc"],
+  ["a mail address with an accented host", "odette@soci\u00e9t\u00e9.example and odette@\u00e9cole.example", "odette@<!-- -->soci\u00e9t\u00e9.example and odette@<!-- -->\u00e9cole.example"],
+  ["two in a row", "@@\u00e9quipe", "@@<!-- -->\u00e9quipe"],
+  ["an @ before a space or a mark", "5 @ $10, @-x, @", "5 @ $10, @-x, @"],
+];
+for (const [what, given, expected] of handles) {
+  test(`in the Markdown, ${what} cannot become a mention: an "@" before a letter or digit of any script is broken`, () => {
+    assert.equal(Report.escapeMarkdown(given), expected);
+  });
+}
+
+test("no @ in the Markdown of notes or of a timeline is followed by a letter or a digit of any script", () => {
+  const notes = rulesNotes("Dana Whitlock: I'll send it to odette@\u00e9cole.example and @\u00e9mile by Friday.");
+  assert.doesNotMatch(Report.buildMarkdown(notes), /@[\p{L}\p{N}]/u);
+  assert.match(Report.buildMarkdown(notes), /@<!-- -->\u00e9mile/);
+});

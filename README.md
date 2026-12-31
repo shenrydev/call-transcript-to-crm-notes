@@ -194,7 +194,7 @@ This part is optional and off until you press Send.
 - **What is sent:** the text of the turns you leave ticked, with their speaker names and timestamps, the call date, the names you marked as on the seller's side, your CRM field names, a fixed instruction and the model id. Nothing else. The call name and your word lists are not sent.
 - **Leave turns out:** untick a turn, or give a range of turn numbers to leave out. A turn that is left out is not in the request.
 - **Masking, if you tick it:** each email address, each run of 7 to 15 digits written the way a phone number is, and each word or phrase you list is replaced with a numbered placeholder, `[EMAIL 1]`, `[PHONE 1]` or `[WORD 1]`, in the turns, the speaker names, the seller names and the field names. The same text gets the same placeholder everywhere. The preview shows the masked body, and that body is what is sent. Quotes in the reply are checked against the masked turns, and then every placeholder in the notes, the email draft, the Markdown and the CSV is put back to the real text, in the page only. The list of extra words and the map of placeholders are never sent. Masking is off until you tick it.
-- **What masking does not do:** names in running text are not detected. A person, a company or a product named in a turn is sent as it stands unless you list it. An email address or a phone number written in an unusual way can be missed, and a long run of digits that is not a phone number can be masked too. Read the preview before you send it.
+- **What masking does not do:** names in running text are not detected. A person, a company or a product named in a turn is sent as it stands unless you list it. An email address or a phone number written in an unusual way can be missed, and a run of digits that is not a phone number can be masked too. The limits below say exactly what is found. Read the preview before you send it.
 - **A preview first:** the page shows the exact request body before anything is sent. Any change after that removes the preview, and Send needs a fresh one.
 - **One request for a set of notes:** with a two minute limit. "Stop" drops it.
 - **Structured output:** the model is asked for the seven sections in a fixed JSON shape. A reply in any other shape is not used.
@@ -267,15 +267,19 @@ A field template, `call-transcript-to-crm-notes-fields.json`:
 ## Limits
 
 - Up to 200,000 characters and 2,000 turns. A longer transcript is cut at that length and the page says so.
+- A speaker name is at most 60 characters. A longer one is not cut and is not read as a name: in a cue file the turn has no speaker, and in other transcripts the line is read as text. Characters with no width, such as a zero-width space, are taken out of the transcript when it is read.
 - A call name of up to 80 characters, up to 40 words or short phrases in a list, and up to 12 CRM fields.
 - At most 40 next steps and 30 objections are shown in the rules-only notes.
 - At most 40 next steps and 20 open questions go into the email draft, and each line is cut at 300 characters.
 - Talk time counts words and the gaps between turn starts. It does not know about people talking over each other, and a long pause counts toward the turn before it.
 - The email draft is a starting point. In the rules-only notes a next step is any line with a commitment word, so the draft can list a line that is not a real commitment. Read it before you send it.
-- The notes are for one transcript at a time. The timeline holds up to 20 calls, each from a saved notes file of up to 300,000 characters.
+- The notes are for one transcript at a time. The timeline holds up to 20 different calls, each from a saved notes file of up to 300,000 characters. A file that repeats a call already held, or that is refused, takes none of the 20 places. When you pick more files than there is room for, files are read in order until the timeline is full and the rest are not read. The page then says how many files were picked, how many were used, which were not used and why (as "File 3", never by name), how many were the same as another, and how many were left out.
 - A saved notes file always holds what the rules found, never AI notes. It needs the date of the call, and it holds at most the first 4,000 distinct words of a call.
 - Up to 12 words or short phrases for a field, and up to 40 extra words to mask, each 2 to 60 characters. One request may have at most 500 different things replaced.
-- Masking finds email addresses written with unaccented letters, and phone numbers as runs of 7 to 15 digits. It does not detect names.
+- Masking finds an email address written with letters and digits of any script, with or without accents, whatever its length, as long as the part after the @ has a dot in it. It finds a phone number as a run of 7 to 15 of the digits 0 to 9 with spaces, brackets, dots, slashes, a plus sign, hyphens or dashes between them. A day with a four-digit year from 1900 to 2099 first or last and a real month and day, such as 2026-12-18, 18.12.2026 or 12/18/2026, is not taken for a phone number. Any other run of that shape is, so 0171-23-4567 is masked.
+- A run of more than 15 digits is taken apart at its spaces and each part is checked on its own, so two phone numbers side by side, or a phone number next to a date, are each handled. A long run in groups that are each too short to be a number, such as a card number written 1234 5678 9012 3456 or two phone numbers that are both written with spaces and no other mark, is not masked.
+- A listed word is found as a whole word in any capitals, with any kind of apostrophe, hyphen or dash, with an accent typed as one character or as two, in full-width letters, and with a soft hyphen or another invisible character inside it. Masking does not detect names.
+- With masking on, a transcript over the 200,000 character cap loses the end of its last turn before it is sent: the last word, any digits left at the end, and any words that begin a listed phrase. The preview says how many characters were left out.
 - It knows nothing that is not in the transcript. A transcript made by software can mishear a word or name the wrong speaker, and the notes will repeat it.
 - English wording only. Dates written as 03/04/2027 are not read.
 - A model can be wrong, can be steered by text in a transcript, and may answer differently each time.
@@ -294,7 +298,7 @@ Needs Node 20 or newer. No install step.
 node --test
 ```
 
-There are 1197 tests. They run on Linux and Windows on every push. No test calls a real provider or uses a real key.
+There are 1299 tests. They run on Linux and Windows on every push. No test calls a real provider or uses a real key.
 
 ## Files
 

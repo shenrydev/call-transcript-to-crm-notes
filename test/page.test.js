@@ -1633,14 +1633,80 @@ test("hostile text in a saved file lands in the timeline as plain text only", as
   assert.doesNotMatch(page.copied[0], /<img|<script|https:\/\/evil|javascript:alert/);
 });
 
+// Saved notes files of made-up calls, each different from the others.
+const savedCalls = (count, from) => Array.from({ length: count }, (_, i) => Timeline.serialize(Timeline.record({ title: "Call " + (i + (from || 0)), callDate: "2026-" + String(1 + Math.floor((i + (from || 0)) / 28)).padStart(2, "0") + "-" + String(((i + (from || 0)) % 28) + 1).padStart(2, "0") }, { steps: [] }, [{ text: "Plan number " + (i + (from || 0)) }]).record));
+
 test("more than 20 files are cut at 20 calls, and the page says how many were left out", async () => {
-  const files = Array.from({ length: 22 }, (_, i) => Timeline.serialize(Timeline.record({ title: "Call " + i, callDate: "2026-11-" + String(i + 1).padStart(2, "0") }, { steps: [] }, [{ text: "Plan number " + i }]).record));
+  const files = savedCalls(22);
   const page = openPage();
   const read = await page.pick("timeline-files", files);
-  // One more than the cap is read, so the page can say that some were left out.
-  assert.equal(read.length, 21);
+  // Once the timeline is full the rest are not read, and every one of them is counted.
+  assert.equal(read.length, 20);
   assert.equal(page.calls().length, 20);
-  assert.match(page.text("timeline-error"), /^A timeline holds up to 20 calls, so 1 file was left out\.$/);
+  assert.match(page.text("timeline-error"), /^A timeline holds up to 20 calls, so 2 files were left out\.$/);
+});
+
+test("25 files picked at once: 20 are used, 5 are left out, and both the status and the message say exactly that", async () => {
+  const page = openPage();
+  const read = await page.pick("timeline-files", savedCalls(25));
+  assert.deepEqual(read, Array.from({ length: 20 }, (_, i) => i));
+  assert.equal(page.calls().length, 20);
+  assert.deepEqual(page.calls().map((call) => call.heading), Array.from({ length: 20 }, (_, i) => "2026-01-" + String(i + 1).padStart(2, "0") + ": Call " + i));
+  assert.equal(page.text("timeline-status"), "25 files picked: 20 used, 5 left out. Nothing was sent anywhere.");
+  assert.equal(page.text("timeline-error"), "A timeline holds up to 20 calls, so 5 files were left out.");
+});
+
+test("a repeated file and refused files among those picked take no place, so every different call after them is still read and used", async () => {
+  const calls = savedCalls(20);
+  const picked = [calls[0], calls[0], "not a saved notes file", { size: Timeline.LIMITS.chars * 4 + 1, text: calls[5] }].concat(calls.slice(1));
+  const page = openPage();
+  const read = await page.pick("timeline-files", picked);
+  assert.equal(picked.length, 23);
+  // Every file but the one that is too large is read.
+  assert.deepEqual(read, Array.from({ length: 23 }, (_, i) => i).filter((i) => i !== 3));
+  assert.equal(page.calls().length, 20);
+  assert.equal(page.calls()[19].heading, "2026-01-20: Call 19");
+  assert.equal(page.text("timeline-status"), "23 files picked: 20 used, 2 not used, 1 the same as another. Nothing was sent anywhere.");
+  assert.equal(page.text("timeline-error"), "File 3 was not used. " + Timeline.MESSAGES.json + " File 4 was not used. " + Timeline.MESSAGES.large + " 1 file is the same as one already loaded and is used once.");
+});
+
+test("every kind of outcome in one pick is counted: used, not used, the same as another, and left out", async () => {
+  const calls = savedCalls(24);
+  const page = openPage();
+  await page.pick("timeline-files", [calls[0]]);
+  assert.equal(page.text("timeline-status"), "1 file read. Nothing was sent anywhere.");
+  // 1 call is loaded, so 19 places are free. 26 files: 1 repeat of the loaded call, 1 that is not a file of ours,
+  // 22 new calls of which 19 fit, 1 repeat of a new call, and 1 that is too large, which sits past the cap.
+  const picked = [calls[0], "{}"].concat(calls.slice(1, 12), [calls[3]], calls.slice(12, 23), [{ size: Timeline.LIMITS.chars * 4 + 1, text: calls[23] }]);
+  assert.equal(picked.length, 26);
+  const read = await page.pick("timeline-files", picked);
+  assert.equal(page.calls().length, 20);
+  // Reading stops at the file that fills the timeline: the 19th new call, which is file 22.
+  assert.deepEqual(read, Array.from({ length: 22 }, (_, i) => i));
+  assert.equal(page.text("timeline-status"), "26 files picked: 19 used, 2 not used, 2 the same as another, 3 left out. Nothing was sent anywhere.");
+  assert.equal(
+    page.text("timeline-error"),
+    "File 2 was not used. " + Timeline.MESSAGES.json + " File 26 was not used. " + Timeline.MESSAGES.large + " A timeline holds up to 20 calls, so 3 files were left out. 2 files are the same as one already loaded and are used once."
+  );
+  assert.deepEqual(page.requests, []);
+});
+
+test("a repeated file takes no place in the 20, and its message is not shown again on the next pick", async () => {
+  const calls = savedCalls(21);
+  const page = openPage();
+  await page.pick("timeline-files", calls.slice(0, 19).concat([calls[0]]));
+  assert.equal(page.calls().length, 19);
+  assert.equal(page.text("timeline-error"), "1 file is the same as one already loaded and is used once.");
+  await page.pick("timeline-files", [calls[19]]);
+  assert.equal(page.calls().length, 20);
+  assert.equal(page.get("timeline-error").hidden, true);
+  assert.equal(page.text("timeline-status"), "1 file read. Nothing was sent anywhere.");
+  // The timeline is full now. Nothing more is read, and each file picked is accounted for.
+  const read = await page.pick("timeline-files", [calls[20], { size: Timeline.LIMITS.chars * 4 + 1, text: calls[20] }, calls[0]]);
+  assert.deepEqual(read, []);
+  assert.equal(page.calls().length, 20);
+  assert.equal(page.text("timeline-status"), "3 files picked: 0 used, 1 not used, 2 left out. Nothing was sent anywhere.");
+  assert.equal(page.text("timeline-error"), "File 2 was not used. " + Timeline.MESSAGES.large + " A timeline holds up to 20 calls, so 2 files were left out.");
 });
 
 test("Copy the timeline as Markdown copies the timeline, and falls back to a read-only box", async () => {
@@ -1889,3 +1955,120 @@ test("Clear everything unticks masking and empties the extra words", async () =>
   page.click("ai-preview");
   assert.match(page.text("ai-preview-mask"), /^Masking is off\./);
 });
+
+// ---- Masking and the transcript cap ----
+
+// A transcript whose last line is cut by the 200,000 character cap in the middle of `secret`.
+function overCap(lead, secret, kept) {
+  const head = "Maren Solvik: Thanks for the time today.\nOdette Farnsby: ";
+  const room = 200000 - head.length - lead.length - kept;
+  return head + "word ".repeat(Math.floor(room / 5)) + "y".repeat(room % 5 === 0 ? 0 : (room % 5) - 1) + (room % 5 === 0 ? "" : " ") + lead + secret + " and more words past the cap.";
+}
+
+const capCuts = [
+  ["an email address", "send it to ", "jane.doe@secretcorp.example", 19, "", ["jane", "secretcorp"]],
+  ["a listed phrase", "about ", "Project Falcon", 11, "Project Falcon", ["Project", "Fal"]],
+  ["a phone number", "ring ", "415-555-0134", 6, "", ["415"]],
+];
+for (const [what, lead, secret, kept, terms, parts] of capCuts) {
+  test(`with masking on, ${what} cut in two by the transcript cap is left out of the preview and of the request, and the page says so`, async () => {
+    const page = openPage(() => anthropicOk(Object.assign({}, maskedReply, { summary: "A call.", next_steps: [], people: [], numbers: [], field_updates: [], open_questions: [] })));
+    page.type("call-date", "2026-12-15");
+    page.type("transcript", overCap(lead, secret, kept));
+    page.type("api-key", KEY);
+    // With masking off the cut text is sent as it stands, so the check below means something.
+    page.click("ai-preview");
+    const plain = page.get("ai-preview-body").value;
+    parts.forEach((part) => assert.ok(plain.includes(part), part));
+    page.tick("mask-on", true);
+    page.type("mask-terms", terms);
+    page.click("ai-preview");
+    const previewed = page.get("ai-preview-body").value;
+    assert.ok(previewed.length > 200000);
+    parts.forEach((part) => assert.ok(!previewed.includes(part), part));
+    assert.match(page.text("ai-preview-mask"), /The transcript was cut at 200,000 characters, so the end of the last turn was left out of this request: \d+ characters, back to the last whole word that could not be part of an address, a number or a listed phrase\./);
+    page.click("ai-send");
+    await page.settle();
+    assert.equal(page.requests.length, 1);
+    assert.equal(page.requests[0].init.body, previewed);
+  });
+}
+
+test("with masking on and a transcript under the cap, nothing is trimmed and the preview does not say so", () => {
+  const page = withContacts();
+  page.tick("mask-on", true);
+  page.click("ai-preview");
+  assert.doesNotMatch(page.text("ai-preview-mask"), /was cut/);
+  assert.ok(page.get("ai-preview-body").value.includes("by Friday."));
+});
+
+test("with masking on, a cut transcript whose only ticked turn has nothing whole left stops the preview", () => {
+  const page = openPage();
+  page.type("transcript", "x".repeat(200050));
+  page.tick("mask-on", true);
+  page.click("ai-preview");
+  assert.equal(page.get("ai-preview-box").hidden, true);
+  assert.equal(page.text("ai-error"), "The transcript was cut at 200,000 characters, and nothing whole is left of the only ticked turn. Tick another turn, or shorten the transcript.");
+  assert.deepEqual(page.requests, []);
+});
+
+// ---- A hostile transcript, with masking on ----
+
+// Every way found so far in which a value could slip past masking, in one
+// transcript: numbers side by side, a number beside a date, listed words
+// typed with other apostrophes, dashes, accents and invisible characters,
+// addresses in other scripts and with a very long first part, numbers
+// written with dashes and slashes, a number shaped like a date, a name
+// over the speaker cap, and an address cut in two by the transcript cap.
+const HOSTILE_TERMS = "O'Brien, Jos\u00e9, Coca-Cola, Dunmarrow, Project Falcon, Wolfeschlegelstein";
+const HOSTILE_LINES = [
+  "Dana Whitlock: call 415-555-0134 415-555-0199",
+  "Dana Whitlock: Call 415-555-0177 2026-12-18",
+  "Omar Vance: Ask O\u2019Brien, O\u02bcBrien and Jose\u0301 about Coca\u2011Cola, Coca\u2013Cola and Coca\u2014Cola.",
+  "Omar Vance: Then Dun\u00admarrow, Dun\u200bmarrow, Dun\u2060marrow and \uff24\uff55\uff4e\uff4d\uff41\uff52\uff52\uff4f\uff57.",
+  "Dana Whitlock: Write to \u00e9mile@soci\u00e9t\u00e9.example, \u7528\u6237@\u4f8b\u5b50.example or " + "q".repeat(70) + ".zed@longpart.example.",
+  "Dana Whitlock: Ring 415\u2011555\u20110166, 415\u2013555\u20130188, 415/555/0155 or 0171-23-4567.",
+  "Bartholomew-Maximilian Featherstonehaugh-Cholmondeley Wolfeschlegelstein Smith: Hello from 415-555-0122.",
+];
+const HOSTILE_SECRETS = [
+  "0134", "0199", "0177", "0166", "0188", "0155", "0171", "4567", "0122",
+  "Brien", "Jos", "Coca", "Cola", "Dun", "marrow", "\uff24\uff55", "\uff52\uff4f\uff57",
+  "\u00e9mile", "soci\u00e9t\u00e9", "\u7528\u6237", "\u4f8b\u5b50", "qqqq", "zed", "longpart",
+  "Wolfeschlegelstein", "jane", "secretcorp", "Project", "Falc",
+];
+function hostileTranscript() {
+  const head = HOSTILE_LINES.join("\n") + "\nOmar Vance: ";
+  const lead = "We spoke about Project Falcon and then mail ";
+  const room = 200000 - head.length - lead.length - 19;
+  return head + "word ".repeat(Math.floor(room / 5)) + "y".repeat(room % 5 === 0 ? 0 : (room % 5) - 1) + (room % 5 === 0 ? "" : " ") + lead + "jane.doe@secretcorp.example and the rest is past the cap.";
+}
+
+for (const provider of ["anthropic", "openai"]) {
+  test(`${provider}: with masking on, a hostile transcript sends none of its addresses, numbers or listed words, and the request is the preview`, async () => {
+    const reply = { summary: "A call.", next_steps: [], objections: [], people: [], numbers: [], field_updates: [], open_questions: [] };
+    const page = openPage(() => (provider === "anthropic" ? anthropicOk(reply) : openaiOk(reply)));
+    page.choose("provider", provider);
+    page.type("call-date", "2026-12-15");
+    page.type("transcript", hostileTranscript());
+    page.type("api-key", KEY);
+    // With masking off every one of them is in the body, so the check below means something.
+    page.click("ai-preview");
+    const plain = page.get("ai-preview-body").value;
+    HOSTILE_SECRETS.forEach((secret) => assert.ok(plain.includes(secret), "not in the plain body: " + secret));
+    page.tick("mask-on", true);
+    page.type("mask-terms", HOSTILE_TERMS);
+    assert.equal(page.get("mask-error").hidden, true);
+    page.click("ai-preview");
+    const previewed = page.get("ai-preview-body").value;
+    HOSTILE_SECRETS.forEach((secret) => assert.ok(!previewed.includes(secret), "in the masked body: " + secret));
+    // The date beside a number is not a secret and stays.
+    assert.ok(previewed.includes("Call [PHONE 3] 2026-12-18"));
+    assert.deepEqual(page.requests, []);
+    page.click("ai-send");
+    await page.settle();
+    assert.equal(page.requests.length, 1);
+    assert.equal(page.requests[0].init.body, previewed);
+    const whole = JSON.stringify([page.requests[0].url, page.requests[0].init]);
+    HOSTILE_SECRETS.forEach((secret) => assert.ok(!whole.includes(secret), "in the request: " + secret));
+  });
+}

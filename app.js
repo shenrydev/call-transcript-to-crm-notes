@@ -535,11 +535,27 @@
   // and hands back a list with the text of each, or null for one that is
   // too large or could not be read. Nothing but a file's size and its
   // text is looked at. The field is emptied after, so it holds nothing.
-  function readPicked(input, most, bytes, done) {
+  //
+  // `most` is how many files may be read. With `each`, every picked file
+  // is gone through and `most` counts only the files that `each` says
+  // were used: each(text, index) is called for one file at a time with
+  // its text, or null for one that is too large or could not be read, or
+  // undefined for one that was not read because `most` were used already.
+  // It returns true when the file was used. The texts are then not kept.
+  function readPicked(input, most, bytes, done, each) {
     var picked = [];
     var list = input.files;
-    for (var i = 0; list && i < list.length && i < most; i++) picked.push(list[i]);
+    for (var i = 0; list && i < list.length && (each || i < most); i++) picked.push(list[i]);
     var texts = [];
+    var used = 0;
+    function take(text) {
+      if (!each) texts.push(text);
+      else if (each(text, texts.length) === true) {
+        used++;
+        texts.push(true);
+      } else texts.push(false);
+      next();
+    }
     function next() {
       if (texts.length >= picked.length) {
         input.value = "";
@@ -548,18 +564,19 @@
       }
       var file = picked[texts.length];
       if (!file || typeof file.size !== "number" || file.size > bytes || typeof file.text !== "function") {
-        texts.push(null);
-        next();
+        take(null);
+        return;
+      }
+      if (each && used >= most) {
+        take(undefined);
         return;
       }
       file.text().then(
         function (text) {
-          texts.push(typeof text === "string" ? text : null);
-          next();
+          take(typeof text === "string" ? text : null);
         },
         function () {
-          texts.push(null);
-          next();
+          take(null);
         }
       );
     }
@@ -656,31 +673,70 @@
     });
   }
 
-  // Adds checked records to the timeline, up to its cap, and says what was left out.
-  function addToTimeline(records, problems) {
-    var room = Timeline.LIMITS.calls - timelineRecords.length;
-    if (records.length > room) problems.push("A timeline holds up to " + Timeline.LIMITS.calls + " calls, so " + plural(records.length - room, "file was", "files were") + " left out.");
-    timelineRecords = timelineRecords.concat(records.slice(0, Math.max(0, room)));
+  // Shows the timeline with the records it now holds, and what went wrong, if anything.
+  function showTimeline(problems) {
     renderTimeline();
-    var shown = Timeline.build(timelineRecords);
-    if (shown.counts.repeats > 0) problems.push(plural(shown.counts.repeats, "file is", "files are") + " the same as one already loaded and " + (shown.counts.repeats === 1 ? "is" : "are") + " used once.");
     if (problems.length > 0) showError("timeline-error", problems.join(" "));
     else hideError("timeline-error");
   }
 
+  // Reads the picked saved notes files and adds the calls in them to the
+  // timeline. Every picked file is accounted for: used, not used and why,
+  // the same as a call already held, or left out because the timeline is
+  // full. A file that repeats a call takes no place, and neither does one
+  // that is refused, so they never push a different call out. Once the
+  // timeline is full the files after that are not read.
   function loadTimelineFiles() {
-    readPicked(byId("timeline-files"), Timeline.LIMITS.calls + 1, Timeline.LIMITS.chars * 4, function (texts) {
-      if (texts.length === 0) return;
-      var records = [];
-      var problems = [];
-      texts.forEach(function (text, index) {
-        var read = text === null ? { ok: false, message: Timeline.MESSAGES.large } : Timeline.read(text);
-        if (read.ok) records.push(read.record);
-        else problems.push("File " + (index + 1) + " was not used. " + read.message);
-      });
-      addToTimeline(records, problems);
-      setStatus("timeline-status", plural(records.length, "file", "files") + " read. Nothing was sent anywhere.");
+    var held = timelineRecords.map(function (record) {
+      return Timeline.serialize(record);
     });
+    var refused = [];
+    var repeats = 0;
+    var leftOut = 0;
+    var added = 0;
+    function each(text, index) {
+      if (text === undefined) {
+        leftOut++;
+        return false;
+      }
+      var read = text === null ? { ok: false, message: Timeline.MESSAGES.large } : Timeline.read(text);
+      if (!read.ok) {
+        refused.push("File " + (index + 1) + " was not used. " + read.message);
+        return false;
+      }
+      var id = Timeline.serialize(read.record);
+      if (held.indexOf(id) !== -1) {
+        repeats++;
+        return false;
+      }
+      // The timeline may have been filled by something else while this file was being read.
+      if (timelineRecords.length >= Timeline.LIMITS.calls) {
+        leftOut++;
+        return false;
+      }
+      held.push(id);
+      timelineRecords.push(read.record);
+      added++;
+      return true;
+    }
+    readPicked(
+      byId("timeline-files"),
+      Timeline.LIMITS.calls - timelineRecords.length,
+      Timeline.LIMITS.chars * 4,
+      function (texts) {
+        if (texts.length === 0) return;
+        var problems = refused.slice();
+        if (leftOut > 0) problems.push("A timeline holds up to " + Timeline.LIMITS.calls + " calls, so " + plural(leftOut, "file was", "files were") + " left out.");
+        if (repeats > 0) problems.push(plural(repeats, "file is", "files are") + " the same as one already loaded and " + (repeats === 1 ? "is" : "are") + " used once.");
+        showTimeline(problems);
+        var parts = [added + " used"];
+        if (refused.length > 0) parts.push(refused.length + " not used");
+        if (repeats > 0) parts.push(repeats + " the same as another");
+        if (leftOut > 0) parts.push(leftOut + " left out");
+        setStatus("timeline-status", (added === texts.length ? plural(added, "file", "files") + " read." : plural(texts.length, "file", "files") + " picked: " + parts.join(", ") + ".") + " Nothing was sent anywhere.");
+      },
+      each
+    );
   }
 
   // The example timeline: the made-up call and two later made-up calls,
@@ -694,8 +750,8 @@
       var made = Timeline.record({ title: call.title, callDate: call.callDate }, found, read.turns);
       if (made.ok) records.push(made.record);
     });
-    timelineRecords = [];
-    addToTimeline(records, []);
+    timelineRecords = records.slice(0, Timeline.LIMITS.calls);
+    showTimeline([]);
     setStatus("timeline-status", "Example timeline loaded. The three calls, the people, the companies and every number in them are made up.");
   }
 
@@ -709,10 +765,30 @@
     invalidatePreview();
   }
 
+  // The numbers of the turns to be sent whose text was cut short by a
+  // cap: the last turn of a transcript that was cut at its cap, and a turn
+  // that the cap on one request cut.
+  function cutTurns(turns) {
+    var numbers = [];
+    if (parsed.cut && !parsed.tooManyTurns && parsed.turns.length > 0) numbers.push(parsed.turns.length);
+    turns.forEach(function (turn) {
+      var source = parsed.turns[turn.n - 1];
+      if (source && source.text.length > turn.text.length && numbers.indexOf(turn.n) === -1) numbers.push(turn.n);
+    });
+    return numbers;
+  }
+
   // The same plan with everything it would send masked. The quotes in a
   // reply are checked against these masked turns, since they are what was sent.
   function maskedPlan(plan) {
     if (maskTerms === null) return { ok: false, message: "Fix the list of extra things to mask first, or untick masking." };
+    // A turn that a cap cut short may end in half of an address, a number
+    // or a listed phrase. Its end is taken off first, so what is masked,
+    // previewed and sent holds no such half.
+    var whole = Mask.trimTurns(plan.turns, maskTerms, cutTurns(plan.turns));
+    if (whole.turns.length === 0) return { ok: false, message: "The transcript was cut at " + withCommas(Transcript.LIMITS.chars) + " characters, and nothing whole is left of the only ticked turn. Tick another turn, or shorten the transcript." };
+    plan.turns = whole.turns;
+    plan.trimmed = whole.trimmed;
     var made = Mask.apply(plan.turns, plan.input, maskTerms);
     if (!made.ok) return { ok: false, message: made.message };
     plan.turns = made.turns;
@@ -801,6 +877,7 @@
       talk: Talk.measure(parsed.turns),
       jobs: [{}],
       masked: null,
+      trimmed: 0,
     };
     return byId("mask-on").checked ? maskedPlan(plan) : plan;
   }
@@ -835,7 +912,17 @@
     byId("ai-preview-mask").textContent =
       plan.masked === null
         ? "Masking is off. Email addresses, phone numbers and names in the ticked turns are sent as they are."
-        : "Masking is on. In this request " + Mask.summary(plan.masked.counts) + " were replaced with placeholders. The body below is the masked text, and it is what is sent. " + Mask.NAMES_NOTE;
+        : "Masking is on. In this request " +
+          Mask.summary(plan.masked.counts) +
+          " were replaced with placeholders. The body below is the masked text, and it is what is sent. " +
+          Mask.NAMES_NOTE +
+          (plan.trimmed > 0
+            ? " The transcript was cut at " +
+              withCommas(Transcript.LIMITS.chars) +
+              " characters, so the end of the last turn was left out of this request: " +
+              plural(plan.trimmed, "character", "characters") +
+              ", back to the last whole word that could not be part of an address, a number or a listed phrase."
+            : "");
     byId("ai-preview-body").value = Ai.buildBody(plan.provider, plan.model, plan.input, plan.turns);
     byId("ai-preview-box").hidden = false;
   }
