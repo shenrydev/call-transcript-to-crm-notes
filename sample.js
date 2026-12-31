@@ -42,7 +42,42 @@
     "[00:05:41] Maren Solvik: Thank you both. Talk soon.",
   ].join("\n");
 
-  var api = { TITLE: TITLE, CALL_DATE: CALL_DATE, SELLERS: SELLERS, LOOK_FOR: LOOK_FOR, TRANSCRIPT: TRANSCRIPT };
+  // Two later made-up calls with the same made-up buyer, for the example
+  // deal timeline. Each is read by the same rules as the call above.
+  var LATER_CALLS = [
+    {
+      title: "Technical follow-up, Ostervane Outfitters (made-up example)",
+      // A Tuesday, one week after the first call.
+      callDate: "2026-12-22",
+      transcript: [
+        "[00:00:04] Maren Solvik: Thanks for joining again. Did the integration guide and the sample export reach you?",
+        "[00:00:12] Kwame Lindqvist: Yes, both arrived. The payroll export format looks workable.",
+        "[00:00:25] Odette Farnsby: The proposal came through as well. The price for 120 seats is higher than I expected.",
+        "[00:00:41] Maren Solvik: Understood. I'll send a revised proposal with a two year option by Wednesday.",
+        "[00:00:58] Kwame Lindqvist: I am still worried about the single sign-on setup on our side.",
+        "[00:01:10] Ibrahim Castellane: We will schedule a sandbox walkthrough with your identity team next week.",
+        "[00:01:24] Odette Farnsby: Who signs the data processing agreement on your side?",
+        "[00:01:31] Maren Solvik: I'm not sure, I'll find out and get back to you.",
+        "[00:01:44] Odette Farnsby: Good. I will send the list of depot managers by Friday.",
+      ].join("\n"),
+    },
+    {
+      title: "Commercial review, Ostervane Outfitters (made-up example)",
+      // A Tuesday, three weeks after the second call.
+      callDate: "2027-01-12",
+      transcript: [
+        "[00:00:06] Maren Solvik: Happy new year. Did the revised proposal with the two year option work for you?",
+        "[00:00:15] Odette Farnsby: It did. Rosalind Achterberg, our CFO, wants the security review finished before she signs.",
+        "[00:00:30] Ibrahim Castellane: The sandbox walkthrough went well, and single sign-on is working in the test tenant.",
+        "[00:00:44] Kwame Lindqvist: Agreed. My remaining concern is the payroll cutover date.",
+        "[00:00:57] Maren Solvik: I'll send the security questionnaire answers by Thursday.",
+        "[00:01:08] Odette Farnsby: When can we expect the order form?",
+        "[00:01:14] Maren Solvik: I will send the order form by end of the month.",
+      ].join("\n"),
+    },
+  ];
+
+  var api = { TITLE: TITLE, CALL_DATE: CALL_DATE, SELLERS: SELLERS, LOOK_FOR: LOOK_FOR, TRANSCRIPT: TRANSCRIPT, LATER_CALLS: LATER_CALLS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.CallNotesSample = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
