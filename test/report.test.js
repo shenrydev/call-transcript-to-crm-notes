@@ -270,3 +270,16 @@ test("the draft in the Markdown of AI notes holds no made-up quote and none of t
   for (const words of [MADE_UP, "Sign the order form", "Send the guide", "A discovery call.", "Who signs?", "order form"]) assert.ok(!draft.includes(words), words);
   assert.ok(draft.includes("Built by fixed rules, not by the model."));
 });
+
+// ---- An "@" in a value ----
+
+test("an email address or a handle in a value cannot become a mention or a mail link", () => {
+  assert.equal(Report.escapeMarkdown("Write to odette@ostervane.example or @everyone, 5 @ $10"), "Write to odette@<!-- -->ostervane.example or @<!-- -->everyone, 5 @ $10");
+  const notes = rulesNotes("Dana Whitlock: I'll send it to odette@ostervane.example and @4everyone by Friday.");
+  assert.doesNotMatch(Report.buildMarkdown(notes), /@[A-Za-z0-9]/);
+});
+
+test("the Markdown of the example, which holds no @, is unchanged by that rule", () => {
+  assert.ok(!md.includes("@"));
+  assert.equal(md.split("\n").length, 92);
+});

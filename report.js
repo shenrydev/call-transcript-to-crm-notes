@@ -37,7 +37,11 @@
       .replace(/\b(https?|ftp|mailto|javascript|data|file|vbscript):/gi, "$1\\:")
       .replace(/\bwww\./gi, function (match) {
         return match.slice(0, 3) + "\\.";
-      });
+      })
+      // An "@" before a letter or a digit can be turned into a mention or a
+      // mail link by a renderer. An empty HTML comment shows nothing and
+      // splits the text in two, so neither is made.
+      .replace(/@(?=[A-Za-z0-9])/g, "@<!-- -->");
   }
 
   var esc = escapeMarkdown;
