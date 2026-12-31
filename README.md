@@ -359,6 +359,7 @@ This is one of a series of open source GTM tools. Each one is free, has no signu
 | [Account Research Brief](https://seankhenry.com/tools/account-research-brief) | Turns text you paste about one account into a one-page brief with fixed sections and every signal quoted. Runs in the browser. | [Source](https://github.com/shenrydev/account-research-brief) |
 | [Sales Capacity Planner](https://seankhenry.com/tools/sales-capacity-planner) | How many reps you need, hired by when, to hit the number, from your own quota, ramp, attrition and hiring plan. Runs in the browser. | [Source](https://github.com/shenrydev/sales-capacity-planner) |
 | [CAC Payback and LTV Calculator](https://seankhenry.com/tools/cac-payback-ltv-calculator) | Works out customer acquisition cost, payback period and lifetime value from your own numbers, and shows which definition each one uses. Runs in the browser. | [Source](https://github.com/shenrydev/cac-payback-ltv-calculator) |
+| [Sales Commission Calculator](https://seankhenry.com/tools/sales-commission-calculator) | What each rep is paid on a set of closed deals under a tiered plan, with quota, tiers, a cap and a draw, and the working shown line by line. Runs in the browser. | [Source](https://github.com/shenrydev/sales-commission-calculator) |
 
 ## Contributing
 
