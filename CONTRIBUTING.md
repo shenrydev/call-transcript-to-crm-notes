@@ -16,7 +16,8 @@ Thanks for wanting to help. Small, focused changes are the easiest to review.
 - `net.js` is the only file allowed to make a request, and only to the two fixed provider addresses. A test fails if any other file does.
 - The Markdown output is in `report.js`, and the CSV is in `csv.js`.
 - The talk time count is in `talk.js`, and the follow-up email draft is in `followup.js`. Neither has DOM or network code, and neither is given a model's reply.
-- The example call is in `sample.js`. It is made up.
+- The saved notes file and the deal timeline are in `timeline.js`, the field template file is in `template.js`, and masking is in `mask.js`. None has DOM or network code, and none is given a model's reply or a key.
+- The example call and the two later calls for the example timeline are in `sample.js`. They are made up.
 
 ## Rules for a change
 
@@ -30,6 +31,10 @@ Thanks for wanting to help. Small, focused changes are the easiest to review.
 - The page never sends email, and no mail link is ever built. The follow-up draft is text to copy.
 - No text a model wrote goes into the follow-up draft. Every line of it is fixed wording or a line of the transcript.
 - The talk time table states counts. It never says what share is good.
+- A file is read only when it is picked in one of the two file fields, and its text goes to the one module that checks it. A file is refused whole unless every part matches the fixed shape. Do not loosen the check, and do not read a file's name.
+- A saved notes file holds what the rules found, never a model's words. The timeline uses no model.
+- With masking on, the preview and the request are built from the same masked values. Never build one from anything else, and never send the map of placeholders.
+- No named qualification framework is built in. The field list and its words are the user's own.
 - Every cell of the CSV goes through the one function that neutralizes a formula.
 - The page never reads the clock. A date is worked out from the call date alone, so a test gives the same answer on any day.
 - The page must keep working from a plain file with no build step.

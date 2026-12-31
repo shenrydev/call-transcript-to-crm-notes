@@ -162,3 +162,65 @@ test("the README states what the email draft for the example holds", () => {
   assert.ok(readme.includes("| Follow-up email draft | " + draft.steps.length + " next steps and " + draft.questions.length + " open questions, in " + count + " lines |"));
   assert.ok(readme.includes("```text\n1. " + draft.steps[0] + "\n```"));
 });
+
+// ---- The field list with words, and the example timeline ----
+
+const Timeline = require("../timeline.js");
+
+test("the README's made-up field list gives the rows the README shows", () => {
+  const typed = readme.match(/```text\n(Money: [^`]+?)\n```/)[1];
+  const read = Extract.parseFieldRules(typed);
+  assert.equal(read.ok, true);
+  const filled = Extract.extract(parsed, { callDate: Sample.CALL_DATE, sellers: Sample.SELLERS, words, fields: read.fields, fieldWords: read.words }, Dates);
+  const table = Notes.fromRules({ title: Sample.TITLE, callDate: Sample.CALL_DATE, sellers: Sample.SELLERS }, parsed, filled).sections.find((part) => part.id === "fields").table;
+  assert.equal(table.length, 6);
+  table.forEach((row) => {
+    const line = "| " + row.field + " | " + (row.needs ? row.note : '"' + row.quote + '" (' + row.where + ")" + (row.field === "Next step" ? ", by the built-in rule" : "")) + " |";
+    assert.ok(readme.includes(line), line);
+  });
+});
+
+const calls = [{ title: Sample.TITLE, callDate: Sample.CALL_DATE, transcript: Sample.TRANSCRIPT }].concat(Sample.LATER_CALLS);
+const records = calls.map((call) => {
+  const read = Transcript.parse(call.transcript);
+  const got = Extract.extract(read, { callDate: call.callDate, sellers: Sample.SELLERS, words: Extract.defaultWords(), fields: Extract.defaultFields() }, Dates);
+  return Timeline.record({ title: call.title, callDate: call.callDate }, got, read.turns).record;
+});
+
+test("the two later example calls are made up and say so, are dated after the first, and are read as timestamped lines", () => {
+  assert.equal(Sample.LATER_CALLS.length, 2);
+  assert.deepEqual(Sample.LATER_CALLS.map((call) => call.callDate), ["2026-12-22", "2027-01-12"]);
+  Sample.LATER_CALLS.forEach((call) => {
+    assert.match(call.title, /\(made-up example\)$/);
+    assert.ok(call.callDate > Sample.CALL_DATE);
+    const read = Transcript.parse(call.transcript);
+    assert.equal(read.format, "timestamped");
+    read.speakers.forEach((speaker) => assert.ok(parsed.speakers.some((known) => known.name === speaker.name), speaker.name));
+  });
+});
+
+test("the README states the summary and the table of the example timeline", () => {
+  const timeline = Timeline.build(records);
+  assert.ok(readme.includes("```text\n" + timeline.summary + "\n```"));
+  timeline.calls.forEach((call) => {
+    const count = (state) => call.steps.filter((step) => step.state === state).length;
+    const unchecked = count("unchecked") > 0 ? count("unchecked") + ", with no key word" : count("last") + ", with no later call";
+    const line = "| " + [call.callDate, call.steps.length, count("mentioned"), count("missing"), unchecked].join(" | ") + " |";
+    assert.ok(readme.includes(line), line);
+  });
+  timeline.calls.forEach((call) => call.steps.filter((step) => step.state === "missing").forEach((step) => assert.ok(readme.includes('"' + step.quote + '" ' + step.status), step.quote)));
+});
+
+test("the README states the size of the example's saved notes file", () => {
+  const text = Timeline.serialize(records[0]);
+  assert.equal(text.length, 2825);
+  assert.ok(readme.includes("The saved notes file of the example call is 2,825 characters and holds " + records[0].words.length + " distinct words."));
+});
+
+test("the two file shapes the README shows are files the tool accepts", () => {
+  const Template = require("../template.js");
+  const shown = [...readme.matchAll(/```json\n([^`]+?)\n```/g)].map((m) => m[1]);
+  assert.equal(shown.length, 2);
+  assert.equal(Timeline.read(shown[0]).ok, true);
+  assert.deepEqual(Template.read(shown[1], Extract), { ok: true, fields: ["Sign-off", "Next step"], words: [["sign off", "approves"], []] });
+});

@@ -31,11 +31,14 @@ The built-in example, a made-up call, at 1280 pixels wide. The AI notes shown we
 - **A seller's side you can mark:** tick the speakers on your side, and objections are taken only from the other side.
 - **Words you can edit:** the commitment words, the objection words and a list of names to look for, such as a competitor. The starting lists are examples to edit, not a standard.
 - **Suggested CRM field updates:** a table of field, suggested value and supporting quote, for a short field list you can edit to match your own CRM.
+- **A rule for each field, saved as a template:** give any field its own words to look for, as in `Sign-off: sign off, approves`. That field is filled with the first line that holds one of the words, quoted as said, and marked "needs a model or a person" when none is found. The list and its words save to a small JSON file and load back, so a qualification checklist you define yourself is filled the same way on every call. No named framework is built in.
+- **Deal timeline across calls:** save the notes of each call as a small JSON file, load several, and see the next steps with owners and due dates, the objections and the open questions in order of call date. A next step from an earlier call that no later call mentions is marked. Rules only, no model.
 - **Open questions:** questions that no one seemed to answer, found by a simple check that is labelled as one.
 - **Talk time by speaker:** each speaker's turns, words, share of the words and longest turn, and their share of the time when the transcript has timestamps. Counted by fixed rules, with the method stated. It makes no judgement about what share is good.
 - **Follow-up email draft:** a plain-text draft built by fixed rules from the next steps (owner, due date and the line as said) and the open questions, with placeholders for the greeting and the sign-off, and a button to copy it. No model-written text ever goes into the draft. The page never sends email: the draft is text to copy.
-- **Copy as Markdown, download a .md file, download a CSV, or print:** the Markdown holds the notes, the talk time table and the email draft. The CSV holds the field updates, the next steps and the talk time table, and a cell that starts like a formula gets a leading apostrophe.
+- **Copy as Markdown, download a .md file, download a CSV, or print:** the Markdown holds the notes, the talk time table and the email draft. The CSV holds the field updates, the next steps and the talk time table, and a cell that starts like a formula gets a leading apostrophe. In the Markdown, an "@" before a letter or a digit is followed by an empty comment, so an email address or a handle cannot become a mention or a mail link where the notes are pasted.
 - **Optional AI notes with checked quotes:** a model must give a word-for-word quote for every next step, objection, number and field update. The page looks for each quote in the turns you sent. One that is not there is marked "Not found in the transcript" and shown apart.
+- **Masking before AI mode sends:** an option that replaces email addresses, phone numbers and any extra words you list with placeholders such as `[EMAIL 1]` in what is sent. The preview shows the masked text, because the preview is what is sent, and the placeholders are mapped back to the real text in the notes on the page. Names in running text are not detected: list the ones you want replaced.
 - **No share link:** a transcript holds other people's words, so it is never put in an address.
 
 ## Use it
@@ -47,7 +50,9 @@ Open the [live demo](https://shenrydev.github.io/call-transcript-to-crm-notes/),
 3. Read the notes. They update as you type.
 4. Copy them as Markdown, download them, download the CSV, or print.
 5. Read the follow-up email draft under the notes, press "Copy the email draft", paste it into your own mail program, fill in the two placeholders and check it before you send it.
-6. Optionally, in the AI section: pick a provider, paste your key, untick any turn you do not want to send, press "Preview what will be sent", read the request, then press Send.
+6. Optionally, in the AI section: pick a provider, paste your key, untick any turn you do not want to send, tick masking and list any names to replace if you want that, press "Preview what will be sent", read the request, then press Send.
+7. Optionally, to follow a deal across calls: set the date of the call, press "Download saved notes (.json)" after each call, and later pick those files in section 5 to see the timeline. "Load an example timeline" shows one made from three made-up calls.
+8. Optionally, to keep a field list: add words after a field name, press "Download field template (.json)", and load that file next time.
 
 ## How the rules-only notes are worked out
 
@@ -61,9 +66,11 @@ The rules-only notes are a word finder, not a reading of the call. Every line in
 - **Numbers:** money, percentages and counts with a unit from a fixed list, such as "85 seats". A name is found only if you add it to the names to look for.
 - **Open questions:** a question is listed when no one else replied within the next four turns, when the reply was only another question, or when the reply holds a put-off phrase such as "get back to you" or "not sure". It is a simple check, not a reading of the call.
 - **CRM fields:** three have a rule. Next step is the commitment line with the earliest date the rules could work out, or the last commitment line when none has a date. Next step date is that line's date. Budget stated is the first amount of money in a sentence that holds the word budget. Every other field says "needs a model or a person".
+- **A field with words of its own:** a line of the field list can be a name, a colon and up to 12 words or short phrases, with commas between them. That field is filled with the first sentence, from any speaker, that holds one of its words at the start of a word, in any capitals. The suggested value is that sentence as said, and the notes say how many lines hold one of the words. When none does, the field says "None of this field's words were found. Needs a model or a person." Words of its own replace the built-in rule for one of the three fields above. The words stay in the page: only the field names are sent in AI mode.
 - **Call summary:** this is judgement, so the rules never write it. The section says "needs a model or a person".
 - **Talk time:** a word is a run of characters between spaces that holds a letter or a digit. A speaker's share of words is their words over all the words. With a timestamp on every turn, each turn runs from its own start to the start of the next turn, so a pause counts toward the turn before it, and the last turn has no end time and is left out of the time shares. Share of time is not shown when a turn has no timestamp or the timestamps do not run in order. Each share is rounded to one decimal place. Up to 12 speakers are listed by name.
 - **Follow-up email draft:** fixed wording, plus each next step as "Owner, Due, Said on the call" and each open question as "Asked by", every one a line of the transcript. Nothing else is added.
+- **Deal timeline:** calls are put in order of call date, and two calls on one day keep the order they were loaded in. A next step's key words are its words of four letters or more, in small letters, without a final "s" and without a fixed list of common words such as "send", "week" and the days and months. The step counts as mentioned again when one later call holds two of its key words, or its only one, and the timeline names that call and the words. With no later call loaded, or no key word in the line, the step is not checked and says so. The same file loaded twice is used once.
 
 What this means in practice:
 
@@ -73,6 +80,7 @@ What this means in practice:
 - A weekday is always read as the next one after the call date, even when the speaker meant a past one.
 - A line that starts with a capitalized word and a colon, such as "Note: call back", is read as a speaker.
 - It reads English wording only.
+- The timeline's check is on words, not meaning. It can miss a step that was talked about in other words, and it can count a step as mentioned when its words came up for another reason. A line that holds two commitments is one step, so it counts as mentioned when either part is.
 
 The starting words:
 
@@ -129,6 +137,53 @@ The first line of the draft's next steps reads:
 1. Owner: Ibrahim Castellane. Due: 2026-12-18. Said on the call: "I'll send the integration guide and a sample export by Friday."
 ```
 
+### A field list with words of its own
+
+This field list is made up for this page. It is not a standard and it is not built in. Typed into the field box with the example loaded, it gives:
+
+```text
+Money: budget, quote was
+Sign-off: sign off, approves
+Deadline: live by, contract ends
+Rival: looking at
+Champion: champion, sponsor
+Next step
+```
+
+| Field | What the rules give |
+|---|---|
+| Money | "Their quote was $38,000 a year." (Odette Farnsby, 00:02:40, the first of 3 lines that hold one of its words) |
+| Sign-off | "Who else needs to sign off?" (Maren Solvik, 00:03:35, the first of 2 lines that hold one of its words) |
+| Deadline | "The current contract ends at the end of the month, but realistically we want to be live by March 1." (Odette Farnsby, 00:04:14) |
+| Rival | "We are also looking at Dunmarrow." (Odette Farnsby, 00:02:40) |
+| Champion | None of this field's words were found. Needs a model or a person. |
+| Next step | "I will introduce you to Rosalind by email tomorrow." (Odette Farnsby, 00:05:30), by the built-in rule |
+
+The Money row shows the limit of a word rule: the first line that holds one of the words is the rival's quote, not the buyer's budget, which is one of the other two lines. Read each one.
+
+### The example timeline
+
+"Load an example timeline" builds a timeline from the example call and two later made-up calls with the same made-up buyer, on 2026-12-22 and 2027-01-12. Each is read by the same rules with the starting lists.
+
+```text
+3 calls, from 2026-12-15 to 2027-01-12. 11 next steps, 5 objections and 3 open questions. 2 next steps from an earlier call are not mentioned in a later call, and 5 are mentioned again.
+```
+
+| Call | Next steps | Mentioned again | Not mentioned in a later call | Not checked |
+|---|---|---|---|---|
+| 2026-12-15 | 5 | 3 | 1 | 1, with no key word |
+| 2026-12-22 | 4 | 2 | 1 | 1, with no key word |
+| 2027-01-12 | 2 | 0 | 0 | 2, with no later call |
+
+The two that are marked:
+
+```text
+"I will introduce you to Rosalind by email tomorrow." Not mentioned in any of the 2 later calls. Looked for: introduce, rosalind.
+"I will send the list of depot managers by Friday." Not mentioned in the later call. Looked for: list, depot, manager.
+```
+
+The saved notes file of the example call is 2,825 characters and holds 71 distinct words.
+
 A test checks these figures against the example, so these tables cannot drift from the code.
 
 ## The AI notes
@@ -138,6 +193,8 @@ This part is optional and off until you press Send.
 - **Your own key:** from Anthropic or OpenAI. The request goes straight from your browser to the provider. There is no server of ours in between.
 - **What is sent:** the text of the turns you leave ticked, with their speaker names and timestamps, the call date, the names you marked as on the seller's side, your CRM field names, a fixed instruction and the model id. Nothing else. The call name and your word lists are not sent.
 - **Leave turns out:** untick a turn, or give a range of turn numbers to leave out. A turn that is left out is not in the request.
+- **Masking, if you tick it:** each email address, each run of 7 to 15 digits written the way a phone number is, and each word or phrase you list is replaced with a numbered placeholder, `[EMAIL 1]`, `[PHONE 1]` or `[WORD 1]`, in the turns, the speaker names, the seller names and the field names. The same text gets the same placeholder everywhere. The preview shows the masked body, and that body is what is sent. Quotes in the reply are checked against the masked turns, and then every placeholder in the notes, the email draft, the Markdown and the CSV is put back to the real text, in the page only. The list of extra words and the map of placeholders are never sent. Masking is off until you tick it.
+- **What masking does not do:** names in running text are not detected. A person, a company or a product named in a turn is sent as it stands unless you list it. An email address or a phone number written in an unusual way can be missed, and a long run of digits that is not a phone number can be masked too. Read the preview before you send it.
 - **A preview first:** the page shows the exact request body before anything is sent. Any change after that removes the preview, and Send needs a fresh one.
 - **One request for a set of notes:** with a two minute limit. "Stop" drops it.
 - **Structured output:** the model is asked for the seven sections in a fixed JSON shape. A reply in any other shape is not used.
@@ -150,6 +207,12 @@ This part is optional and off until you press Send.
 - **The reply is treated as untrusted:** it is cut at fixed lengths and placed on the page as plain text.
 - **The model id is yours to set:** the page starts with an example default for each provider. Model names change, so type the one your key can use.
 
+A made-up check of masking, from this project's tests: four turns that hold 2 email addresses and 2 phone numbers, with 2 names listed. The preview says "2 email addresses, 2 phone numbers and 2 listed words or phrases were replaced with placeholders", and one turn of the body reads:
+
+```text
+Send it to [EMAIL 1], and copy [WORD 1] on [EMAIL 2].
+```
+
 A checked quote proves the words are in the turns you sent. It does not prove the model's reading of them, its summary, its owner or due date for a step, or its field values. Treat the AI notes as a draft to check.
 
 ### About your key
@@ -157,6 +220,37 @@ A checked quote proves the words are in the turns you sent. It does not prove th
 - It is held in the page's memory only. It is never saved, never put in a link or a download, and it is gone when you reload or press "Forget key".
 - Create a restricted key just for this, with a low spending limit and only the access it needs, and revoke it when you are done.
 - The provider handles what you send under its own terms. It receives what the people on the call said. Check that you are allowed to send it, and leave out any turn you are not.
+
+## The two small files
+
+Both are plain JSON with a format name and a version, written with one space of indent. A file is refused whole if it is not JSON, has another format name, has a part that is not listed here, or has a value that is too long, of the wrong kind or holds an invisible character. A file from a newer version is refused and says so.
+
+A saved notes file, `call-transcript-to-crm-notes-saved.json`:
+
+```json
+{
+ "format": "call-transcript-to-crm-notes saved notes",
+ "version": 1,
+ "title": "A call name, up to 80 characters",
+ "callDate": "2026-12-15",
+ "steps": [{ "quote": "The line as said", "owner": "Who said it", "due": "2026-12-18", "said": "by Friday", "time": "00:02:05" }],
+ "objections": [{ "quote": "The line as said", "speaker": "Who said it", "time": "00:01:40" }],
+ "questions": [{ "quote": "The question as asked", "speaker": "Who asked", "time": "00:03:52", "reason": "The reply put the answer off." }],
+ "words": ["call", "distinct", "sorted", "words"]
+}
+```
+
+The word list is how a later call is checked for a mention without keeping the transcript. It is the distinct key words of the call in alphabetical order, so it does not hold what was said in order.
+
+A field template, `call-transcript-to-crm-notes-fields.json`:
+
+```json
+{
+ "format": "call-transcript-to-crm-notes field template",
+ "version": 1,
+ "fields": [{ "name": "Sign-off", "words": ["sign off", "approves"] }, { "name": "Next step", "words": [] }]
+}
+```
 
 ## Privacy
 
@@ -166,7 +260,8 @@ A checked quote proves the words are in the turns you sent. It does not prove th
 - The page never fetches an address that appears in a transcript. A web address in a transcript is only ever text.
 - There is no share link. Nothing you paste is ever put in the page's address.
 - The page never sends email. The follow-up draft is text to copy. There is no send button and no mail link.
-- The page reads no file. A transcript gets in by being pasted or typed.
+- The page reads a file only when you pick one, and only two kinds, both made by this page: a saved notes file and a field template. Each is checked part by part, and a file with anything unexpected in it is not used. A file's name is never read. A transcript gets in by being pasted or typed.
+- A saved notes file and a field template are downloads you ask for. A saved notes file holds quotes from the call, so keep it as carefully as the transcript. The page itself still stores nothing.
 - Reload the page and everything is gone.
 
 ## Limits
@@ -177,7 +272,10 @@ A checked quote proves the words are in the turns you sent. It does not prove th
 - At most 40 next steps and 20 open questions go into the email draft, and each line is cut at 300 characters.
 - Talk time counts words and the gaps between turn starts. It does not know about people talking over each other, and a long pause counts toward the turn before it.
 - The email draft is a starting point. In the rules-only notes a next step is any line with a commitment word, so the draft can list a line that is not a real commitment. Read it before you send it.
-- One transcript at a time.
+- The notes are for one transcript at a time. The timeline holds up to 20 calls, each from a saved notes file of up to 300,000 characters.
+- A saved notes file always holds what the rules found, never AI notes. It needs the date of the call, and it holds at most the first 4,000 distinct words of a call.
+- Up to 12 words or short phrases for a field, and up to 40 extra words to mask, each 2 to 60 characters. One request may have at most 500 different things replaced.
+- Masking finds email addresses written with unaccented letters, and phone numbers as runs of 7 to 15 digits. It does not detect names.
 - It knows nothing that is not in the transcript. A transcript made by software can mishear a word or name the wrong speaker, and the notes will repeat it.
 - English wording only. Dates written as 03/04/2027 are not read.
 - A model can be wrong, can be steered by text in a transcript, and may answer differently each time.
@@ -196,7 +294,7 @@ Needs Node 20 or newer. No install step.
 node --test
 ```
 
-There are 911 tests. They run on Linux and Windows on every push. No test calls a real provider or uses a real key.
+There are 1197 tests. They run on Linux and Windows on every push. No test calls a real provider or uses a real key.
 
 ## Files
 
@@ -213,6 +311,9 @@ There are 911 tests. They run on Linux and Windows on every push. No test calls 
 | `csv.js` | Builds the CSV and neutralizes formula cells |
 | `talk.js` | Counts each speaker's turns, words, share of words, share of time and longest turn |
 | `followup.js` | Builds the follow-up email draft from fixed wording and lines of the transcript |
+| `timeline.js` | Writes and checks the saved notes file, and builds the deal timeline from several of them |
+| `template.js` | Writes and checks the field template file |
+| `mask.js` | Replaces email addresses, phone numbers and listed words with placeholders before AI mode sends, and puts them back in the notes |
 | `ai.js` | Builds the prompt and the request for each provider, and checks every reply. Makes no request |
 | `net.js` | The only file that makes a request. Two fixed addresses, a time limit and Stop |
 | `app.js` | Connects the page to all of the above |
@@ -228,6 +329,9 @@ There are 911 tests. They run on Linux and Windows on every push. No test calls 
 | `test/csv.test.js` | Tests for the CSV, with formula cells |
 | `test/talk.test.js` | Tests for the talk time count, with and without timestamps |
 | `test/followup.test.js` | Tests for the email draft, with made-up quotes and hostile text |
+| `test/timeline.test.js` | Tests for the saved notes file and the timeline, with malformed and hostile files |
+| `test/template.test.js` | Tests for the field template, with malformed and hostile files |
+| `test/mask.test.js` | Tests for masking: what is replaced, what is not, and that the request holds none of the real text |
 | `test/ai.test.js` | Tests for the prompt, the request for both providers, and replies that are hostile or malformed |
 | `test/net.test.js` | Tests for the sender, with a stand-in for the browser's request function |
 | `test/page.test.js` | A run of the page's own scripts against a stand-in page, with hostile transcripts and model replies |

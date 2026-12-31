@@ -18,10 +18,13 @@ Nothing leaves your browser.
 - The transcript, your settings and the notes live only in the open page. Reload the page and they are gone.
 - A web address inside a transcript is only ever text. No code turns transcript text into an address, a link, an image or a request.
 - The page never reads or writes its own address. There is no share link, so a transcript cannot end up in a link or in browser history.
-- The page reads no file. There is no file field and no drop target.
+- The page reads a file only when you pick one in one of two file fields: a saved notes file for the deal timeline, or a field template. There is no drop target and no file reader of any other kind. A picked file's size is checked first, then its text is handed to the one module that checks it. Its name is never read. The file field is emptied once the file is read.
+- A picked file is treated as untrusted. It must be JSON with this tool's format name and version and exactly the listed parts, each of the right kind and within a fixed length, with no invisible characters. Anything else and the whole file is refused with a fixed message. Nothing from a file is run, turned into an address or placed on the page as anything but plain text.
+- The deal timeline is built in the page from those files by fixed rules. It sends nothing and uses no model.
 - The page never reads the clock. Dates are worked out from the call date you set.
 - The example is built into the page. Loading it makes no request.
-- "Download .md" and "Download CSV" build a file and hand it to your browser to save on your device, each under one fixed name. It happens only when you press the button, and it makes no request.
+- "Download .md", "Download CSV", "Download saved notes (.json)" and "Download field template (.json)" build a file and hand it to your browser to save on your device, each under one fixed name. It happens only when you press the button, and it makes no request.
+- A saved notes file holds what the rules found in one call: the call name, the call date, the next steps, the objections and the open questions, each quoted as said, and the distinct key words of the call in alphabetical order. It never holds a model's words, the key, your word lists or the transcript in order. A field template holds your field names and their words and nothing else.
 - "Copy as Markdown" puts text on your clipboard when you press it, or shows it in a read-only box when the clipboard is not available. The page never reads your clipboard.
 - The talk time table is counted in the page from the turns, by fixed rules. It sends nothing and uses no model.
 - The follow-up email draft is built in the page from fixed wording and lines of the transcript. The page never sends email. There is no send button, no form and no mail link, and the policy sets `form-action 'none'`. The draft is shown in a read-only box, and "Copy the email draft" puts it on your clipboard the same way "Copy as Markdown" does. It is also part of the Markdown you copy or download, and it is not in the CSV.
@@ -32,6 +35,10 @@ Nothing leaves your browser.
 - The request goes straight from your browser to the provider you picked. There is no server of ours in between. We never receive your transcript or your key.
 - One file, `net.js`, is the only file that makes a request. It can call two fixed addresses, written as constants: `https://api.anthropic.com/v1/messages` and `https://api.openai.com/v1/chat/completions`. Neither is built from anything typed, pasted or received.
 - What is sent: the text of the turns you left ticked, with their speaker names and timestamps, the call date, the names you marked as on the seller's side (only those who speak in a turn that is sent), your CRM field names, a fixed instruction and the model id. A turn that is unticked or in a range you left out is not sent. The call name and your word lists are not sent.
+- Masking is an option, off until you tick it. With it on, each email address, each run of 7 to 15 digits written the way a phone number is, and each word or phrase you list is replaced with a numbered placeholder in the turns, the speaker names, the seller names and the field names, before the request is built. The body in the preview is the masked body, and the request is built from the same masked values, so the preview is what is sent. The list of extra words and the map from placeholder to real text stay in the page and are never sent.
+- Names in running text are not detected. A person, a company or a product named in a turn is sent as it stands unless you list it. The page says this beside the option and again in the preview.
+- A list of extra words that is not accepted stops the preview while masking is on. More than 500 different things to replace stops it too. Nothing is ever sent half masked.
+- The words you give a field for its own rule are not sent. Only the field names are.
 - Before anything is sent, the page shows the host, how many turns are included and the exact request body. Any change after that removes the preview, and Send needs a fresh one.
 - A set of notes is one request with a two minute limit. "Stop" drops it. A "slow down" reply is retried twice and then given up on.
 - Requests carry no cookies, follow no redirects and send no referrer.
@@ -44,6 +51,7 @@ Nothing leaves your browser.
 - The check is done by the page, not by the model. The speaker and the timestamp shown beside a quote are those of the turn the quote was really found in.
 - A field update for a field that is not in your list is dropped.
 - A quote must start and end on whole words. "able to sign this quarter" is not found in "We're unable to sign this quarter", and a name is not found inside a longer word.
+- With masking on, the quotes are checked against the masked turns, since those are what was sent. Only after every check are the placeholders in the notes put back to the real text, in one pass, so text that is put back is not read again. A placeholder the page never handed out is left as written.
 
 ### The email draft and the talk time table with AI notes
 
@@ -72,7 +80,9 @@ The provider receives what the people on the call said in the turns you chose to
 2. Load the example, edit the transcript, edit the words, copy the notes, copy the email draft and download both files. No requests appear.
 3. In the AI section, preview a request. Still no requests. Press Send, and the only request is to the one provider host you picked.
 4. In the Console tab, run `fetch("https://example.com")`. The browser refuses it and names the policy.
-5. Read the source. It is fifteen small files: `index.html`, `guard.js`, `transcript.js`, `dates.js`, `extract.js`, `sample.js`, `verify.js`, `notes.js`, `report.js`, `csv.js`, `talk.js`, `followup.js`, `ai.js`, `net.js`, `app.js`. Search them for `fetch`: in code, it is in `net.js` alone.
+5. Tick masking, list a name, and preview. The body shown holds placeholders. Press Send and compare the request body in the Network tab with the preview: they are the same text.
+6. Pick a saved notes file or a field template, or load the example timeline. No requests appear.
+7. Read the source. It is eighteen small files: `index.html`, `guard.js`, `transcript.js`, `dates.js`, `extract.js`, `sample.js`, `verify.js`, `notes.js`, `report.js`, `csv.js`, `talk.js`, `followup.js`, `timeline.js`, `template.js`, `mask.js`, `ai.js`, `net.js`, `app.js`. Search them for `fetch`: in code, it is in `net.js` alone.
 
 You can also download the repo, turn off your internet connection, and open `index.html`. The rules-only notes work the same.
 
@@ -85,6 +95,13 @@ You can also download the repo, turn off your internet connection, and open `ind
 | Text being sent to a host other than the provider you picked | The policy's `connect-src` lists exactly two hosts. `net.js` looks the address up by a fixed name in a frozen list of two, and a test checks that no other file can make a request. |
 | More of the call being sent than you expect | Only ticked turns are sent. The exact body is shown first, and a change after the preview cancels it. Tests run the page and check that an unticked turn, and every turn in a range left out, is not in the body. |
 | Words in a transcript that try to instruct the model (prompt injection) | The turns are sent as JSON inside one marked block, with `<` and `>` escaped so the text cannot close the block, and the instruction tells the model to treat it as data and to ignore instructions inside it. This lowers the risk and does not remove it, so the reply is held to a fixed shape, every quote is checked by the page, and the notes are labelled as a draft to check. |
+| An email address, a phone number or a listed name reaching the provider when masking is on | Everything from the page that goes into the request is masked by one function before the request is built, and the preview and the request are built from the same masked values. Pieces that overlap are replaced as one, so no part is left behind. Tests run the page and check that the body, the headers and the address of the request hold none of the real text, for both providers. |
+| Believing masking hides more than it does | The page says beside the option, in the preview and in the docs that names in running text are not detected, and that an address or number written in an unusual way can be missed. The preview shows exactly what would be sent. |
+| A reply that uses a placeholder to pull out text, or to make the page expand text twice | A placeholder is put back only if the page handed it out for this request, and each text is gone over once. Text in a transcript that already looks like a placeholder is itself replaced before sending, so it is put back exactly. A reply is cut to its fixed lengths before anything is put back. |
+| A saved notes file or a field template that is malformed, oversized or written to attack the page | A file over the size cap is never read. The text is parsed as JSON in one place for each kind of file, and every part is checked against a fixed shape, kinds and lengths. An unknown part, an invisible character, a pattern in a word or a formula in a field name refuses the whole file. Messages are fixed text and never repeat anything from the file. What is accepted is placed on the page as plain text and escaped in the Markdown. |
+| A file that tries to change how objects behave (prototype pollution) | A file with a part named `__proto__` or `constructor` has a part that is not listed, so it is refused. What is kept is a fresh copy built from the listed parts only. |
+| A model's words, or the key, ending up in a saved notes file | The file is built from what the rules found, whichever notes are shown. The function that builds it is never handed the AI notes, a reply or the key. Tests pin this. |
+| A file name used to mislead or to inject text | A picked file's name is never read, and a file is named on the page only by its place in the pick, as in "File 2". |
 | A model that makes up a next step, a quote or a person | The page checks every quote and every name against the turns that were sent. One that is not found is flagged and shown apart, never among the checked items, and never in the CSV. |
 | A model that passes off a piece of a longer word as a quote, such as "able to sign" from "unable to sign" | A quote, and a person's name, must start and end on whole words: the character on each side of the match must be the edge of the turn or something other than a letter or a digit, in any script. |
 | A model that slips its own words, or a made-up step, into the follow-up email draft | The draft is built by fixed rules and is never handed the reply. It checks each quote itself and writes the line of the transcript, the speaker of that turn and a date from the date rules. It never reads the model's wording, owner, due date, summary or questions, and never reads the "Not found" box. Tests send replies whose every field is marked and check that none of it is in the draft. |
@@ -103,11 +120,11 @@ You can also download the repo, turn off your internet connection, and open `ind
 | Markdown, markup or a link inside a transcript or a reply, copied in the notes | Every value goes through one escape function. Line breaks become spaces, so a value cannot start a heading, and a bare address is not turned into a link. |
 | Very large input or a very large reply that freezes the page | A transcript is read up to 200,000 characters and 2,000 turns. A reply is cut at a fixed size before it is read. |
 | Another site embedding the tool to trick you (clickjacking) | The page stays hidden unless it is the top-level page. |
-| A download with a misleading name | Each of the two downloads has its own fixed file name. No typed text is used in either. |
+| A download with a misleading name | Each of the four downloads has its own fixed file name. No typed text is used in any of them. |
 | A compromised dependency | There are none. |
 | Tracking or data left behind | No cookies, no storage, no analytics, and nothing written to the address. |
 
-Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `test/notes.test.js`, `test/csv.test.js`, `test/followup.test.js`, `test/talk.test.js`, `test/ai.test.js` and `test/net.test.js` check these on every change, so a later edit cannot quietly remove one. No test calls a real provider or uses a real key: the sender is tested with a stand-in for the browser's request function.
+Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `test/notes.test.js`, `test/csv.test.js`, `test/followup.test.js`, `test/talk.test.js`, `test/timeline.test.js`, `test/template.test.js`, `test/mask.test.js`, `test/ai.test.js` and `test/net.test.js` check these on every change, so a later edit cannot quietly remove one. No test calls a real provider or uses a real key: the sender is tested with a stand-in for the browser's request function.
 
 ## Limits you should know
 
@@ -116,6 +133,10 @@ Tests in `test/security.test.js`, `test/page.test.js`, `test/verify.test.js`, `t
 - A browser or a password manager may still offer to save the key field, even though the page asks it not to.
 - The policy allows the two provider hosts, not just the two addresses. A policy set in a page cannot be narrower than that in every browser, so the single address for each host is fixed in `net.js` and pinned by tests.
 - Marking the transcript as data lowers the chance that words in it steer the model. It cannot rule it out.
+- Masking works by pattern and by the list you give it. It does not detect names, it can miss an email address or a phone number written in an unusual way, and what is left in a turn can still say who someone is. It lowers what the provider receives. It does not make a transcript anonymous.
+- With masking on, a turn is cut to the request's length cap before it is masked. In a transcript at the very end of the 200,000 character cap, an address cut in two by that cap would not be seen as one.
+- A saved notes file is an ordinary file on your device that holds quotes from the call and a list of its words. The page checks a file's shape when it is loaded. It cannot tell whether a well-formed file was edited by hand, so a timeline is only as true as the files you load.
+- The timeline's check for a mention is a word check. It is a prompt to look, not proof that a step was dropped.
 - The quote check proves that the quoted words are in a turn you sent. It does not prove that the model's wording of a step, its owner, its due date, its summary or its field values are right. A model can also quote real words out of context.
 - The quote check ignores capitals, spacing and the kind of quote mark or dash. Two sentences that differ only in those ways count as the same.
 - The request formats for the two providers are tested against stand-in replies, not against the live services.
