@@ -939,7 +939,9 @@ test("the README states the number of tests that are in the project", () => {
 
 test("the page and the docs carry no prices and no sales pitch beyond the one footer line", () => {
   for (const name of ["index.html", "README.md", "SECURITY.md", "CONTRIBUTING.md"]) {
-    assert.doesNotMatch(read(name), /hire me|book a call|pricing|per month|discount|limited time|industry standard|on average|typical(ly)? /i, name);
+    // The table of other tools names the Discount Impact Calculator. That one row, word for word, is set aside, and the word stays refused everywhere else.
+    const toolRow = "| [Discount Impact Calculator](https://seankhenry.com/tools/discount-impact-calculator) | What a discount does to margin per deal and how many more deals it takes to make the same total margin, with the working shown line by line. Runs in the browser. | [Source](https://github.com/shenrydev/discount-impact-calculator) |";
+    assert.doesNotMatch(name === "README.md" ? read(name).replace(toolRow, "") : read(name), /hire me|book a call|pricing|per month|discount|limited time|industry standard|on average|typical(ly)? /i, name);
   }
   assert.equal(html.match(/Talk to Sean Henry/g).length, 1);
 });
@@ -974,12 +976,14 @@ test("the README lists every other tool in the series, each with its page and it
       ["https://seankhenry.com/tools/sales-capacity-planner", "https://github.com/shenrydev/sales-capacity-planner"],
       ["https://seankhenry.com/tools/cac-payback-ltv-calculator", "https://github.com/shenrydev/cac-payback-ltv-calculator"],
       ["https://seankhenry.com/tools/sales-commission-calculator", "https://github.com/shenrydev/sales-commission-calculator"],
+      ["https://seankhenry.com/tools/discount-impact-calculator", "https://github.com/shenrydev/discount-impact-calculator"],
+      ["https://seankhenry.com/tools/outbound-math-calculator", "https://github.com/shenrydev/outbound-math-calculator"],
     ]
   );
   assert.doesNotMatch(section, /call-transcript-to-crm-notes/i);
   assert.match(section, /This is one of a series of open source GTM tools\./);
-  assert.equal(rows.length, 17);
-  assert.doesNotMatch(section, /one of (\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen)\b/i);
+  assert.equal(rows.length, 19);
+  assert.doesNotMatch(section, /one of (\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/i);
 });
 
 test("the README and the page point at this tool's own demo, site page and source", () => {
