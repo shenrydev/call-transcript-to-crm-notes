@@ -413,7 +413,9 @@ test("the draft leaves the page one way only: the copy button, through the one c
   assert.deepEqual(app.match(/[^\n]*\.followUp\b[^\n]*/g).map((line) => line.trim()), [
     "notes.followUp = FollowUp.fromRules(extraction, now.callDate);",
     "renderFollowUp(notes.followUp);",
-    "aiNotes.followUp = FollowUp.fromAi(aiNotes, plan.turns, plan.context, Verify, Extract, Dates);",
+    "aiNotes.followUp = FollowUp.fromAi(aiNotes, plan.turns, { callDate: plan.context.callDate, sellers: plan.input.sellers }, Verify, Extract, Dates);",
+    "var shown = Mask.restore({ sections: aiNotes.sections, unverified: aiNotes.unverified, followUp: aiNotes.followUp }, plan.masked.entries);",
+    "aiNotes.followUp = shown.followUp;",
     "var draft = shownNotes().followUp;",
   ]);
   assert.match(app, /var draft = shownNotes\(\)\.followUp;\s*if \(draft\.empty\) return;\s*copyText\(draft\.text, "Email draft copied\. Nothing was sent\.", "Copy this email draft", "followup-status"\);/);
@@ -640,9 +642,11 @@ test("masking is worked out by one module, covers everything from the page that 
   // A list of extra words that is not accepted stops the preview. It is never quietly dropped.
   assert.match(app, /if \(maskTerms === null\) return \{ ok: false, message: /);
   // The entries that map a placeholder back are used in one place, after the checks, and are never sent.
-  assert.deepEqual(app.match(/[^\n]*\.entries\b[^\n]*/g).map((line) => line.trim()), ["aiNotes = Mask.restore(aiNotes, plan.masked.entries);"]);
-  assert.ok(app.indexOf("aiNotes = Notes.fromAi(") < app.indexOf("aiNotes = Mask.restore("));
-  assert.ok(app.indexOf("aiNotes.followUp = FollowUp.fromAi(") < app.indexOf("aiNotes = Mask.restore("));
+  // Only what came from the reply and from the sent turns is put back. What was typed on the page is not.
+  assert.deepEqual(app.match(/[^\n]*\.entries\b[^\n]*/g).map((line) => line.trim()), ["var shown = Mask.restore({ sections: aiNotes.sections, unverified: aiNotes.unverified, followUp: aiNotes.followUp }, plan.masked.entries);"]);
+  assert.equal(app.match(/Mask\.restore\(/g).length, 1);
+  assert.ok(app.indexOf("aiNotes = Notes.fromAi(") < app.indexOf("var shown = Mask.restore("));
+  assert.ok(app.indexOf("aiNotes.followUp = FollowUp.fromAi(") < app.indexOf("var shown = Mask.restore("));
   for (const name of ["ai.js", "net.js"]) assert.doesNotMatch(read(name), /mask|placeholder|entries/i, name);
   assert.doesNotMatch(read("mask.js"), /new RegExp|RegExp\(/);
   // A turn cut short by a cap has its end taken off before it is masked, so no half of anything is masked as if it were whole.

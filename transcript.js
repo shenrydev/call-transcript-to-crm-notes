@@ -188,18 +188,25 @@
     var timed = 0;
     var current = null;
     var loose = [];
-    for (var i = 0; i < lines.length && turns.length <= LIMITS.turns; i++) {
+    // Only a turn with words in it counts toward the cap. A speaker line
+    // with nothing after it is dropped below, so counting it would stop
+    // the reading one turn early and hide that it stopped.
+    var filled = 0;
+    for (var i = 0; i < lines.length && filled <= LIMITS.turns; i++) {
       var line = lines[i].trim();
       if (line === "") continue;
       var read = readLine(line);
       if (read === null) {
         var words = tidy(line);
         if (words === "") continue;
-        if (current !== null) current.text = current.text === "" ? words : current.text + " " + words;
-        else {
+        if (current !== null) {
+          if (current.text === "") filled++;
+          current.text = current.text === "" ? words : current.text + " " + words;
+        } else {
           var turn = { speaker: "", time: "", text: words };
           loose.push(turn);
           turns.push(turn);
+          filled++;
         }
         continue;
       }
@@ -207,11 +214,13 @@
       if (read.time !== "") timed++;
       current = { speaker: read.speaker, time: read.time, text: read.text };
       turns.push(current);
+      if (current.text !== "") filled++;
     }
     turns = turns.filter(function (turn) {
       return turn.text !== "";
     });
-    return { turns: turns, format: turns.length === 0 ? "empty" : labelled === 0 && timed === 0 ? "plain" : timed > 0 ? "timestamped" : "speaker" };
+    // `more` is true when the reading stopped at the cap with lines still unread.
+    return { turns: turns, more: filled > LIMITS.turns, format: turns.length === 0 ? "empty" : labelled === 0 && timed === 0 ? "plain" : timed > 0 ? "timestamped" : "speaker" };
   }
 
   // Reads a transcript. Returns
@@ -227,6 +236,7 @@
     });
     var format;
     var turns;
+    var more = false;
     if (isCues) {
       turns = parseCues(lines);
       format = turns.length === 0 ? "empty" : /^\s*WEBVTT/.test(text) ? "vtt" : "srt";
@@ -234,8 +244,10 @@
       var read = parseLines(lines);
       turns = read.turns;
       format = read.format;
+      more = read.more;
     }
-    var tooMany = turns.length > LIMITS.turns;
+    // Set from whether the reading stopped early, as well as from the count.
+    var tooMany = more || turns.length > LIMITS.turns;
     if (tooMany) turns = turns.slice(0, LIMITS.turns);
     var speakers = [];
     var seen = {};

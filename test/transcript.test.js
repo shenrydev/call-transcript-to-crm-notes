@@ -384,3 +384,29 @@ test("characters with no width inside a word are taken out, so the word is read 
   const parsed = Transcript.parse("Dana Whitlock: Ask Dun\u200bmar\u200drow and Dun\u2060mar\ufeffrow, then Dun\u200cmarrow.");
   assert.equal(parsed.turns[0].text, "Ask Dunmarrow and Dunmarrow, then Dunmarrow.");
 });
+
+// ---- Lines left unread past the cap on turns ----
+
+test("a speaker line with no words does not hide that the turns past the cap were not read", () => {
+  const rows = Array.from({ length: 2100 }, (_, i) => "Al: line " + (i + 1));
+  const parsed = Transcript.parse("Bo:\n" + rows.join("\n"));
+  assert.equal(parsed.turns.length, 2000);
+  assert.equal(parsed.tooManyTurns, true);
+  assert.equal(parsed.turns[1999].text, "line 2000");
+  // Several empty speaker lines, spread out, change nothing.
+  const spread = Transcript.parse(rows.map((row, i) => (i % 500 === 0 ? "Bo:\n" : "") + row).join("\n"));
+  assert.equal(spread.turns.length, 2000);
+  assert.equal(spread.tooManyTurns, true);
+});
+
+test("a transcript with exactly the cap of turns is read whole, and is not said to be cut, with an empty speaker line or blank lines after it or not", () => {
+  const rows = Array.from({ length: 2000 }, (_, i) => "Al: line " + (i + 1)).join("\n");
+  for (const text of [rows, "Bo:\n" + rows, rows + "\nBo:", rows + "\n\n  \n", "Bo:\n" + rows + "\n\n"]) {
+    const parsed = Transcript.parse(text);
+    assert.equal(parsed.turns.length, 2000);
+    assert.equal(parsed.tooManyTurns, false);
+  }
+  const more = Transcript.parse("Bo:\n" + rows + "\nmore words for the last turn");
+  assert.equal(more.tooManyTurns, false);
+  assert.equal(more.turns[1999].text, "line 2000 more words for the last turn");
+});

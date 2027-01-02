@@ -66,7 +66,7 @@ const notPhones = [
   "At 00:12:34 she said 120 seats.",
   "We have 1,200,000 records.",
   "Growth was 12345678% last year.",
-  "Order A1234567 shipped.",
+  "Order A123456 shipped.",
   "Version 2.1 of plan 3.",
   "Room 555 012.",
 ];
@@ -399,7 +399,7 @@ test("with any mix of digits, spaces and marks, what is left after masking holds
     for (const run of rest.match(/[\d ()./+-]+/g) || []) {
       let count = 0;
       for (const part of run.trim().split(/\s+/)) {
-        if (/^(\d{4}-\d{2}-\d{2}|\d{2}\.\d{2}\.\d{4})$/.test(part.replace(/^[-./()+]*[-./)]|[-./+()]+$/g, ""))) count = 0;
+        if (/^(\d{4}-\d{2}-\d{2}|\d{2}\.\d{2}\.\d{4})$/.test(part.replace(/^[-./()+]+|[-./+()]+$/g, ""))) count = 0;
         else count += part.replace(/\D/g, "").length;
         assert.ok(count < 7, JSON.stringify([text, made.text]));
       }
@@ -588,10 +588,17 @@ test("with no cut named, no turn is trimmed", () => {
   }
 });
 
+// The budget on the clock is a wide one, so a busy machine does not fail
+// it. What it guards is counted instead: the work done for each text is
+// at most one pass over that text.
 test("trimming the end of a very long turn does not hang", () => {
   const started = Date.now();
-  for (const text of ["5 ".repeat(90000) + "x 5", "a ".repeat(90000), "(5) 5-".repeat(30000), "Project ".repeat(20000)]) Mask.trimCut(text, ["Project Falcon", "5 5 5"]);
-  assert.ok(Date.now() - started < 3000);
+  for (const text of ["5 ".repeat(90000) + "x 5", "a ".repeat(90000), "(5) 5-".repeat(30000), "Project ".repeat(20000)]) {
+    Mask.work.folded = 0;
+    Mask.trimCut(text, ["Project Falcon", "5 5 5"]);
+    assert.ok(Mask.work.folded <= text.length, Mask.work.folded + " characters folded for " + text.length);
+  }
+  assert.ok(Date.now() - started < 20000);
 });
 
 // ---- Numbers written right against other text ----
@@ -612,8 +619,251 @@ for (const [text, masked] of tight) {
   });
 }
 
-for (const text of ["It was $.50 each.", "We pay $1,250,000.50 a year.", "Growth was 12345678% last year.", "Order A1234567 shipped.", "Due 2026-12-18th.", "Seats: 120x."]) {
+for (const text of ["It was $.50 each.", "We pay $1,250,000.50 a year.", "Growth was 12345678% last year.", "Order A123456 shipped.", "Due 2026-12-18th.", "Seats: 120x."]) {
   test(`${JSON.stringify(text)} still holds no phone number`, () => {
     assert.equal(one(text).text, text);
   });
 }
+
+// ---- An address with any legal mark before its @ ----
+
+const markedEmails = [
+  "mary.o'brien@acme.example",
+  "mary.o\u2019brien@acme.example",
+  "john!doe@acme.example",
+  "jo#hn@acme.example",
+  "a=b@acme.example",
+  "a/b@acme.example",
+  "x$y&z*q?w^e`r{t|u}i~o@acme.example",
+  "john\u2605doe@acme.example",
+];
+for (const email of markedEmails) {
+  test(`the email address ${JSON.stringify(email)} is replaced whole, with every mark before its @, and is put back whole`, () => {
+    const text = "Write to " + email + " today.";
+    const made = one(text);
+    assert.equal(made.text, "Write to [EMAIL 1] today.");
+    assert.deepEqual(made.entries, [{ token: "[EMAIL 1]", kind: "email", original: email }]);
+    assert.equal(Mask.restore(made.text, made.entries), text);
+  });
+}
+
+const fencedEmails = [
+  ["<mary.o'brien@acme.example>", "<[EMAIL 1]>"],
+  ["(mary.o'brien@acme.example)", "([EMAIL 1])"],
+  ['"mary.o\'brien@acme.example"', '"[EMAIL 1]"'],
+  ["\u201cmary.o'brien@acme.example\u201d", "\u201c[EMAIL 1]\u201d"],
+  ["to:mary.o'brien@acme.example", "to:[EMAIL 1]"],
+  ["a,mary.o'brien@acme.example", "a,[EMAIL 1]"],
+  ["a;mary.o'brien@acme.example", "a;[EMAIL 1]"],
+  ["[mary.o'brien@acme.example]", "[[EMAIL 1]]"],
+];
+for (const [text, masked] of fencedEmails) {
+  test(`in ${JSON.stringify(text)} the address ends at the mark that cannot be part of it`, () => {
+    const made = one(text);
+    assert.equal(made.text, masked);
+    assert.equal(made.entries[0].original, "mary.o'brien@acme.example");
+  });
+}
+
+test("an underscore in the host of an address does not end it", () => {
+  const made = one("Write to john@my_host.example today.");
+  assert.equal(made.text, "Write to [EMAIL 1] today.");
+  assert.equal(made.entries[0].original, "john@my_host.example");
+});
+
+// ---- A number is never left half replaced ----
+
+const wholeNumbers = [
+  ["Ring x415 555 0134 now", "Ring x[PHONE 1] now"],
+  ["Ring Tel415-555-0134 now", "Ring Tel[PHONE 1] now"],
+  ["Ring x4155550134 now", "Ring x[PHONE 1] now"],
+  ["Ring @4155550134 now", "Ring @[PHONE 1] now"],
+  ["Ring \u00a3415 555 0134 now", "Ring \u00a3[PHONE 1] now"],
+  ["Ring $415-555-0134 now", "Ring $[PHONE 1] now"],
+  ["Ring 415-555-0134,415-555-0199 now", "Ring [PHONE 1],[PHONE 2] now"],
+  ["Ring 4155550134,4155550199 now", "Ring [PHONE 1],[PHONE 2] now"],
+  ["Ring 415-555-0134, 415-555-0199 now", "Ring [PHONE 1], [PHONE 2] now"],
+  ["Ring 415,555,0134 now", "Ring [PHONE 1] now"],
+  ["Ring 1,415 555 0134 now", "Ring [PHONE 1] now"],
+  ["Ring 415\u00a0555\u00a00134 now", "Ring [PHONE 1] now"],
+  ["Ring 415 555 0134 50% now", "Ring [PHONE 1]% now"],
+  ["Paid $1250000 5550142 now", "Paid $[PHONE 1] [PHONE 2] now"],
+];
+for (const [text, masked] of wholeNumbers) {
+  test(`in ${JSON.stringify(text)} the whole number is replaced, its first digits too`, () => {
+    const made = one(text);
+    assert.equal(made.text, masked);
+    assert.doesNotMatch(made.text, /\d{3}/);
+    assert.equal(Mask.restore(made.text, made.entries), text);
+  });
+}
+
+// Each kind of figure that stays, beside the nearest thing that does not.
+const figureEdges = [
+  ["digits in groups of three with commas", "We have 1,200,000 records.", "We have 1,200,0000 records.", "We have [PHONE 1] records."],
+  ["groups of three with commas and a decimal part", "It came to 1,234,567,890.5512 in all.", "It came to 12,34,567 in all.", "It came to [PHONE 1] in all."],
+  ["an amount right after a dollar sign", "They quoted $1250000 a year.", "They quoted $ 1250000 a year.", "They quoted $ [PHONE 1] a year."],
+  ["an amount right after a euro sign", "They quoted \u20ac1250000 a year.", "They quoted 1250000 a year.", "They quoted [PHONE 1] a year."],
+  ["an amount right after a pound sign", "They quoted \u00a31250000.75 a year.", "They quoted \u00a31250000 75 a year.", "They quoted \u00a3[PHONE 1] a year."],
+  ["an amount right after a yen sign", "They quoted \u00a51250000 a year.", "They quoted \u00a5125-0000 a year.", "They quoted \u00a5[PHONE 1] a year."],
+  ["an amount right after a rupee sign", "They quoted \u20b91250000 a year.", "They quoted \u20b9(125)0000 a year.", "They quoted \u20b9[PHONE 1] a year."],
+  ["an amount right after a won sign", "They quoted \u20a91250000 a year.", "They quoted \u20a9125/0000 a year.", "They quoted \u20a9[PHONE 1] a year."],
+  ["a share right before a percent sign", "Growth was 12345678% last year.", "Growth was 12345678 % last year.", "Growth was [PHONE 1] % last year."],
+  ["a share with a decimal part right before a percent sign", "Growth was 1234567.125% last year.", "Growth was 1234567.125 last year.", "Growth was [PHONE 1] last year."],
+  ["digits, one dot and two digits", "It came to 1250000.50 in all.", "It came to 1250000.505 in all.", "It came to [PHONE 1] in all."],
+  ["digits, one dot and one digit", "It came to 1250000.5 in all.", "It came to 555.0142 in all.", "It came to [PHONE 1] in all."],
+  ["fewer than 7 digits right after a letter", "Order A123456 shipped.", "Order A1234567 shipped.", "Order A[PHONE 1] shipped."],
+  ["fewer than 7 digits right after a letter, with marks", "Order Ref12-34-56 shipped.", "Order Ref12-34-567 shipped.", "Order Ref[PHONE 1] shipped."],
+];
+for (const [what, stays, text, masked] of figureEdges) {
+  test(`${what} stay as written in ${JSON.stringify(stays)}, and ${JSON.stringify(text)} one step away is replaced whole`, () => {
+    assert.equal(one(stays).text, stays);
+    const made = one(text);
+    assert.equal(made.text, masked);
+    assert.equal(Mask.restore(made.text, made.entries), text);
+  });
+}
+
+test("with a letter, a currency sign, an @ or a comma right before any mix of digits and marks, nothing of a replaced number is left behind", () => {
+  let seed = 11;
+  const rand = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const leads = ["x", "Tel", "$", "\u00a3", "\u20ac", "@", "a,", "7,", ".", "#", "(", ""];
+  const pieces = ["415", "555", "0134", "12", "7", "1234567", "(415)", "+1", "-", " ", " ", ".", "/", ",", ","];
+  for (let round = 0; round < 4000; round++) {
+    let body = "";
+    const count = 1 + Math.floor(rand() * 8);
+    for (let i = 0; i < count; i++) body += pieces[Math.floor(rand() * pieces.length)];
+    const text = "say " + leads[Math.floor(rand() * leads.length)] + body + " y";
+    const made = one(text);
+    assert.equal(Mask.restore(made.text, made.entries), text);
+    if (!made.text.includes("[PHONE")) continue;
+    // In each run of digits and marks, up to a comma with a space beside it, either every digit is replaced or none is.
+    for (const run of made.text.replace(/\[PHONE \d+\]/g, "~").match(/[\d ()./+,~-]+/g) || []) {
+      for (const part of run.split(/[^\d~]*(?:,[^\d~]*\s|\s[^\d~]*,)[^\d~]*/)) assert.ok(!(part.includes("~") && /\d/.test(part)), JSON.stringify([text, made.text]));
+    }
+  }
+});
+
+// ---- Characters that show nothing ----
+
+const unseen = [0xad, 0x34f, 0x61c, 0x115f, 0x1160, 0x180b, 0x180c, 0x180d, 0x180e, 0x180f, 0x200b, 0x200d, 0x2060, 0x206a, 0x206f, 0x3164, 0xfe00, 0xfe0f, 0xfeff, 0xffa0, 0xe0000, 0xe0041, 0xe007f, 0xe0100, 0xe01ef];
+for (const code of unseen) {
+  const mark = String.fromCodePoint(code);
+  const name = "U+" + code.toString(16).toUpperCase().padStart(4, "0");
+  test(`the unseen character ${name} inside a number, a listed word or an address hides none of it`, () => {
+    const phone = one("Ring 415" + mark + "555" + mark + "0111 now");
+    assert.equal(phone.text, "Ring [PHONE 1] now");
+    const word = one("Ask Ac" + mark + "me and Dun" + mark + "marrow today.", ["Acme", "Dunmarrow"]);
+    assert.equal(word.text, "Ask [WORD 1] and [WORD 2] today.");
+    assert.equal(word.entries[0].original, "Ac" + mark + "me");
+    const email = one("Write to jo" + mark + "hn@ac" + mark + "me.example today.");
+    assert.equal(email.text, "Write to [EMAIL 1] today.");
+    assert.equal(email.entries[0].original, "jo" + mark + "hn@ac" + mark + "me.example");
+  });
+}
+
+// ---- Listed words in text written without spaces ----
+
+const unspaced = [
+  ["a Japanese name before more Japanese", "\u7530\u4e2d", "\u7530\u4e2d\u3055\u3093\u306f\u6765\u307e\u3059", "[WORD 1]\u3055\u3093\u306f\u6765\u307e\u3059"],
+  ["a Japanese name inside a line", "\u7530\u4e2d", "\u660e\u65e5\u7530\u4e2d\u304c\u6765\u307e\u3059", "\u660e\u65e5[WORD 1]\u304c\u6765\u307e\u3059"],
+  ["a Latin word inside Chinese", "Acme", "\u6211\u4eec\u548cAcme\u5408\u4f5c", "\u6211\u4eec\u548c[WORD 1]\u5408\u4f5c"],
+  ["a Latin word before a Japanese suffix", "Acme", "Acme\u793e\u3068\u8a71\u3059", "[WORD 1]\u793e\u3068\u8a71\u3059"],
+  ["a Korean name before a particle", "\uae40\ucca0\uc218", "\uae40\ucca0\uc218\ub294 \uc654\ub2e4", "[WORD 1]\ub294 \uc654\ub2e4"],
+  ["a Chinese name right against a Latin word", "\u7530\u4e2d", "CEO\u7530\u4e2dsan", "CEO[WORD 1]san"],
+];
+for (const [what, listed, text, masked] of unspaced) {
+  test(`${what} is found though no space stands beside it`, () => {
+    const read = Mask.parseTerms(listed);
+    assert.equal(read.ok, true);
+    const made = one(text, read.terms);
+    assert.equal(made.text, masked);
+    assert.equal(Mask.restore(made.text, made.entries), text);
+  });
+}
+
+test("a listed word in a script with spaces is still not replaced inside a longer word of such a script", () => {
+  assert.equal(one("Acmes and Acme\u0434 and 2Acme and Acme2, not Acme.", ["Acme"]).text, "Acmes and Acme\u0434 and 2Acme and Acme2, not [WORD 1].");
+  assert.equal(one("\u0410\u043d\u043d\u0430\u043b\u044b, not \u0410\u043d\u043d\u0430.", ["\u0410\u043d\u043d\u0430"]).text, "\u0410\u043d\u043d\u0430\u043b\u044b, not [WORD 1].");
+});
+
+// ---- Brackets ----
+
+const bracketed = [
+  ["It is due (2026-12-18) then.", "It is due (2026-12-18) then."],
+  ["It is due (18.12.2026).", "It is due (18.12.2026)."],
+  ["It is due +2026-12-18 then.", "It is due +2026-12-18 then."],
+  ["Due (2026-12-18, 415-555-0134) then.", "Due (2026-12-18, [PHONE 1]) then."],
+  ["Ring (415-555-0134) now.", "Ring [PHONE 1] now."],
+  ["Ring (415) 555-0134 now.", "Ring [PHONE 1] now."],
+  ["Ring 415 555 (0134) now.", "Ring [PHONE 1] now."],
+  ["Ring (2026-12-18 415 555 0134) now.", "Ring (2026-12-18 [PHONE 1]) now."],
+];
+for (const [text, masked] of bracketed) {
+  test(`in ${JSON.stringify(text)} a date in brackets stays, and no bracket is left without its pair`, () => {
+    const made = one(text);
+    assert.equal(made.text, masked);
+    const count = (mark) => made.text.replace(/\[(?:PHONE|EMAIL|WORD) \d+\]/g, "").split(mark).length - 1;
+    assert.equal(count("("), count(")"));
+    assert.equal(Mask.restore(made.text, made.entries), text);
+  });
+}
+
+test("an opening bracket that nothing closes is left outside the placeholder", () => {
+  assert.equal(one("Ring (415-555-0134 now.").text, "Ring ([PHONE 1] now.");
+  assert.equal(one("Ring +(415-555-0134 now.").text, "Ring +([PHONE 1] now.");
+});
+
+// ---- A number broken across turns ----
+
+const lines = (texts) => texts.map((text, index) => ({ n: index + 1, speaker: "", time: "", text }));
+const none = { callDate: "", sellers: [], crmFields: [] };
+const broken = [
+  [["415 555", "0134"], ["[PHONE 1]", "[PHONE 2]"]],
+  [["My number is 415 555", "0134 and that is all."], ["My number is [PHONE 1]", "[PHONE 2] and that is all."]],
+  [["Ring 415-", "555-", "0134 today"], ["Ring [PHONE 1]", "[PHONE 2]", "[PHONE 3] today"]],
+  [["Ring +1 (415)", "555 0134."], ["Ring [PHONE 1]", "[PHONE 2]."]],
+  [["It is 415 555 0134", "0199 for the desk"], ["It is [PHONE 1]", "[PHONE 2] for the desk"]],
+  [["We close in 2026", "and have 415 seats"], ["We close in 2026", "and have 415 seats"]],
+  [["It is due 2026-12-18", "12 seats then"], ["It is due 2026-12-18", "12 seats then"]],
+  [["We have 120", "5 of them new"], ["We have 120", "5 of them new"]],
+  [["They pay $1,250,000", "a year"], ["They pay $1,250,000", "a year"]],
+];
+for (const [texts, masked] of broken) {
+  test(`the turns ${JSON.stringify(texts)} are masked as ${JSON.stringify(masked)}: a number broken over lines is replaced on each`, () => {
+    const made = Mask.apply(lines(texts), none, []);
+    assert.equal(made.ok, true);
+    assert.deepEqual(made.turns.map((turn) => turn.text), masked);
+    assert.deepEqual(Mask.restore(made.turns, made.entries).map((turn) => turn.text), texts);
+  });
+}
+
+test("a number typed on two lines of a transcript with no speaker names is in neither turn that is sent", () => {
+  const parsed = Transcript.parse("Thanks for the time today.\nYou can reach me on 415 555\n0134 after lunch.\nGoodbye.");
+  assert.equal(parsed.format, "plain");
+  const made = Mask.apply(Ai.turnFields(parsed.turns, []), none, []);
+  const body = Ai.buildBody("anthropic", "some-model", made.input, made.turns);
+  for (const secret of ["415", "555", "0134"]) assert.ok(!body.includes(secret), secret);
+});
+
+test("many turns of digits alone are read together without hanging", () => {
+  const started = Date.now();
+  const made = Mask.apply(lines(Array.from({ length: 2000 }, () => "5 5")), none, []);
+  assert.ok(made.turns.every((turn) => turn.text === "[PHONE 1]"));
+  assert.ok(Date.now() - started < 20000);
+});
+
+// ---- The cost of trimming a cut end ----
+
+test("trimming a cut end puts the text into its compared form once, however many words are taken off", () => {
+  const cases = [
+    ["Project ".repeat(20000), ["Project Falcon"]],
+    ["a ".repeat(100000), ["a b"]],
+    ["Blue Harbor ".repeat(15000), ["Blue Harbor Trading Company", "Harbor Blue Line"]],
+  ];
+  for (const [text, terms] of cases) {
+    Mask.work.folded = 0;
+    assert.equal(Mask.trimCut(text, terms), "");
+    assert.ok(Mask.work.folded <= text.length, Mask.work.folded + " characters folded for " + text.length);
+  }
+});

@@ -30,25 +30,35 @@
     many: "There are more than " + LIMITS.entries + " different things to replace in these turns, which is more than one request may hold. Leave out some turns.",
   };
 
+  // The characters that show nothing and can sit inside a word or a
+  // number: soft hyphens, joiners, direction marks, variation selectors,
+  // tag characters and the fillers. The same list is written out in every
+  // pattern below that steps over them.
+  //
   // An address such as name@host.example, found in two steps so that a
   // long line costs no more than its length: a run of the characters the
-  // part before the "@" is written with, of any length, and then, right
-  // after it, the "@" and a host with at least one dot. Letters and digits
-  // of any script count, with their accents, and so do the invisible
-  // characters that can sit inside a word.
-  var LOCAL = /[\p{L}\p{N}\p{M}._%+\-\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/gu;
-  var HOST = /@[\p{L}\p{N}\p{M}\-\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+(?:\.[\p{L}\p{N}\p{M}\-\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+)+/uy;
-  // The marks a phone number is written with: spaces, brackets, dots,
-  // slashes, a plus sign, and a hyphen or any of the dashes. An invisible
+  // part before the "@" may be written with, of any length, and then,
+  // right after it, the "@" and a host with at least one dot. The part
+  // before the "@" takes in every character back to white space or to a
+  // mark that cannot be part of an address: a bracket, a double quote, a
+  // comma, a semicolon, a colon, a backslash or another "@". An
+  // apostrophe, a slash, an equals sign and the like are legal there, so
+  // they are taken in, and so are letters and digits of any script.
+  var LOCAL = /(?:[^\s<>()\[\]",;:@\\\u201c\u201d\u201e\u00ab\u00bb\uff0c\uff1b\uff1a\uff08\uff09\uff1c\uff1e\u3001\u3002\u300c\u300d]|\ufeff)+/gu;
+  var HOST = /@[\p{L}\p{N}\p{M}_\-\u00ad\u034f\u061c\u115f\u1160\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]+(?:\.[\p{L}\p{N}\p{M}_\-\u00ad\u034f\u061c\u115f\u1160\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]+)+/uy;
+  // The marks a number is written with: spaces, brackets, dots, slashes,
+  // a plus sign, a comma, and a hyphen or any of the dashes. An invisible
   // character between two digits is stepped over like a mark.
-  var PHONE_RUN = /[\d ()./+\-\u2010-\u2015\u2212\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/g;
-  // What may not stand right before a phone number: a letter, a digit of
-  // another script, an @, a currency sign or a comma. Nor may a dot,
-  // unless the dot only ends the word before, as in "Call.415-555-0134".
-  var NOT_BEFORE = /[\p{L}\p{N}@$\u20ac\u00a3,]$/u;
-  var NOT_BEFORE_DOT = /[\p{N}@$\u20ac\u00a3,.]$/u;
-  // A percent sign right after it means it is a share, not a number to call.
-  var NOT_AFTER = /^%/;
+  var PHONE_RUN = /[\d \t\u00a0\u2000-\u200a\u202f\u205f\u3000()./+,\-\u2010-\u2015\u2212\u00ad\u034f\u061c\u115f\u1160\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]+/gu;
+  var PHONE_HEAD = /[\d \t\u00a0\u2000-\u200a\u202f\u205f\u3000()./+,\-\u2010-\u2015\u2212\u00ad\u034f\u061c\u115f\u1160\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]+/uy;
+  // A figure written out plainly: digits, or digits in groups of three
+  // with commas between them, and then perhaps a dot and more digits.
+  var THOUSANDS = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
+  var FIGURE = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
+  // Digits, one dot, and one or two digits more, as in 1250000.50.
+  var DECIMAL = /^\d+\.\d{1,2}$/;
+  var CURRENCY = /^\p{Sc}$/u;
+  var PERCENT = /^[%\uff05]$/;
   // A day written with a four-digit year first or last, such as
   // 2026-12-18, 18.12.2026 or 12/18/2026. Not a phone number.
   var DAY = /^(\d{1,4})[./\-\u2010-\u2015\u2212](\d{1,2})[./\-\u2010-\u2015\u2212](\d{1,4})$/;
@@ -66,7 +76,7 @@
   // is done here, with a few more.
   var APOSTROPHES = /[\u2018\u2019\u201a\u201b\u2032\u2035\u02b9\u02bb\u02bc\u02bd\u0060\u00b4\uff07]/g;
   var HYPHENS = /[\u2010-\u2015\u2212\u2043\ufe58\ufe63\uff0d]/g;
-  var INVISIBLE = /[\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+  var INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
   // One letter with the accents written after it, or accents alone.
   var CLUSTER = /[^\p{M}]\p{M}*|\p{M}+/gu;
 
@@ -156,6 +166,51 @@
     return first <= 12 || second <= 12;
   }
 
+  // The character that ends right before `at`, or "" at the start. Two
+  // code units when they are one character.
+  function before(text, at) {
+    if (at <= 0) return "";
+    var low = text.charCodeAt(at - 1);
+    if (at >= 2 && low >= 0xdc00 && low <= 0xdfff) {
+      var high = text.charCodeAt(at - 2);
+      if (high >= 0xd800 && high <= 0xdbff) return text.slice(at - 2, at);
+    }
+    return text[at - 1];
+  }
+
+  // The character that starts at `at`, or "" at the end.
+  function after(text, at) {
+    return at < text.length ? String.fromCodePoint(text.codePointAt(at)) : "";
+  }
+
+  function invisible(one) {
+    INVISIBLE.lastIndex = 0;
+    return one !== "" && INVISIBLE.test(one);
+  }
+
+  // The nearest character before `at` that shows, and the nearest after.
+  function shownBefore(text, at) {
+    var one = before(text, at);
+    while (invisible(one)) {
+      at -= one.length;
+      one = before(text, at);
+    }
+    return one;
+  }
+
+  function shownAfter(text, at) {
+    var one = after(text, at);
+    while (invisible(one)) {
+      at += one.length;
+      one = after(text, at);
+    }
+    return one;
+  }
+
+  function bare(text) {
+    return text.replace(INVISIBLE, "");
+  }
+
   // Each group of digits in text[from, to) as { from, to, plus, open }:
   // `from` takes in a "(" or a "+" written right before the digits.
   function digitGroups(text, from, to) {
@@ -180,12 +235,28 @@
     return groups;
   }
 
+  // True when text[from, to), a stretch of digits and marks that begins
+  // and ends with a digit, is as a whole one figure that is no number to
+  // call: digits in groups of three with commas, an amount with a
+  // currency sign right before it, a share with a percent sign right
+  // after it, or digits, one dot and one or two digits more. A stretch
+  // that is only partly such a figure is not one, so it is never left
+  // half replaced.
+  function isFigure(text, from, to) {
+    var body = bare(text.slice(from, to));
+    if (THOUSANDS.test(body) || DECIMAL.test(body)) return true;
+    if (!FIGURE.test(body)) return false;
+    return CURRENCY.test(shownBefore(text, from)) || PERCENT.test(shownAfter(text, to));
+  }
+
   // What to replace among groups[a..b] of one run, added to `found`.
-  // The run is taken apart at its spaces. A part that is a day stays and
-  // divides the run. Between days, a stretch of parts with 7 or more
-  // digits in all is replaced, however long it is: a long card or account
-  // number is hidden like a phone number, since hiding too much is the
-  // safe mistake. Numbers side by side get a placeholder each where one
+  // The run is taken apart at its spaces and commas. A part that is a day
+  // stays and divides the run. Between days, a stretch of parts with 7 or
+  // more digits in all is replaced whole, however long it is and whatever
+  // stands right before it: a long card or account number is hidden like
+  // a phone number, since hiding too much is the safe mistake. The one
+  // stretch that stays is a stretch that is, as a whole, one plain figure
+  // (see isFigure). Numbers side by side get a placeholder each where one
   // can be told from the next: a part with 7 or more digits of its own
   // is one by itself, and a part that opens with a plus sign or a bracket
   // starts a new one once the number before it has 7 digits. A piece left with
@@ -195,15 +266,15 @@
     function piece(i, j) {
       return text.slice(groups[i].from, groups[j].to);
     }
-    // The parts with white space between them, as [first group, last group].
+    // The parts with a space or a comma between them, as [first group, last group].
     var parts = [];
     for (var i = a; i <= b; i++) {
-      if (i > a && !/\s/.test(text.slice(groups[i - 1].to, groups[i].from))) parts[parts.length - 1][1] = i;
+      if (i > a && !/[\s,]/.test(text.slice(groups[i - 1].to, groups[i].from))) parts[parts.length - 1][1] = i;
       else parts.push([i, i]);
     }
     var stretch = [];
     function close() {
-      if (stretch.length > 0 && digits(piece(stretch[0][0], stretch[stretch.length - 1][1])) >= 7) {
+      if (stretch.length > 0 && digits(piece(stretch[0][0], stretch[stretch.length - 1][1])) >= 7 && !isFigure(text, groups[stretch[0][0]].digits, groups[stretch[stretch.length - 1][1]].to)) {
         var pieces = [];
         stretch.forEach(function (part, at) {
           var last = pieces[pieces.length - 1];
@@ -215,51 +286,71 @@
         });
         var joined = [];
         pieces.forEach(function (one) {
-          var before = joined[joined.length - 1];
-          if (before && (digits(piece(before[0], before[1])) < 7 || digits(piece(one[0], one[1])) < 7)) before[1] = one[1];
+          var prior = joined[joined.length - 1];
+          if (prior && (digits(piece(prior[0], prior[1])) < 7 || digits(piece(one[0], one[1])) < 7)) prior[1] = one[1];
           else joined.push(one);
         });
         joined.forEach(function (one) {
-          found.push({ from: groups[one[0]].from, to: groups[one[1]].to, kind: "phone" });
+          var from = groups[one[0]].from;
+          var to = groups[one[1]].to;
+          // Brackets stay in pairs: a closing one right after is taken in,
+          // and an opening one with nothing to close it is left outside.
+          var inside = text.slice(from, to);
+          if (inside.split("(").length > inside.split(")").length) {
+            if (text[to] === ")") to++;
+            else if (groups[one[0]].open) from = groups[one[0]].digits;
+          }
+          found.push({ from: from, to: to, kind: "phone" });
         });
       }
       stretch = [];
     }
     parts.forEach(function (part) {
-      if (isDay(piece(part[0], part[1]))) close();
+      // A day is told by its digits, without a bracket or a plus before them.
+      if (isDay(text.slice(groups[part[0]].digits, groups[part[1]].to))) close();
       else stretch.push(part);
     });
     close();
   }
 
+  // A comma with no space beside it holds a run together, as in
+  // 1,200,000. A comma with a space ends the run, as in "12, 415-555-0134".
   function phones(text, found) {
     var match;
     PHONE_RUN.lastIndex = 0;
     while ((match = PHONE_RUN.exec(text)) !== null) {
       var groups = digitGroups(text, match.index, match.index + match[0].length);
-      if (groups.length === 0) continue;
-      var end = groups.length - 1;
-      if (NOT_AFTER.test(text.slice(groups[end].to, groups[end].to + 2))) end--;
       var a = 0;
-      while (a <= end) {
-        var lead = text.slice(Math.max(0, groups[a].digits - 2), groups[a].digits);
-        // After a dot, only the first digits of the run may start a number,
-        // and only when the run does not follow a figure or a currency sign.
-        var blocked = NOT_BEFORE.test(lead) || (/\.$/.test(lead) && (a > 0 || NOT_BEFORE_DOT.test(text.slice(Math.max(0, match.index - 2), match.index))));
-        if (blocked) {
-          a++;
-          continue;
+      for (var i = 1; i <= groups.length; i++) {
+        if (i < groups.length) {
+          var gap = text.slice(groups[i - 1].to, groups[i].digits);
+          if (gap.indexOf(",") === -1 || !/\s/.test(gap)) continue;
         }
-        phonesIn(text, groups, a, end, found);
-        break;
+        phonesIn(text, groups, a, i - 1, found);
+        a = i;
       }
     }
+  }
+
+  // ---- Whole words ----------------------------------------------------------
+
+  // Scripts written without spaces between words. A listed word in one of
+  // them is found wherever it stands, and a listed word in any other
+  // script is found right against one of these characters.
+  var UNSPACED = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u3099\u309a\u30fc]$/u;
+  var WORDY = /^[\p{L}\p{N}\p{M}]$/u;
+
+  // True when `beside`, the character next to a listed word whose own
+  // edge character is `edge`, makes the two one longer word: both are
+  // letters, digits or accents of scripts that put spaces between words.
+  function joins(edge, beside) {
+    return beside !== "" && WORDY.test(beside) && !UNSPACED.test(edge) && !UNSPACED.test(beside);
   }
 
   // Every piece of `text` to replace, as { from, to, kind }, in order,
   // with pieces that overlap joined into one so no part of either is
   // left behind.
-  function spans(text, terms) {
+  function spans(text, terms, extra) {
     var found = [];
     var match;
     TOKEN.lastIndex = 0;
@@ -282,11 +373,14 @@
         while (at !== -1) {
           var end = at + needle.length;
           // Whole words only: "ann" is not replaced inside "annual".
-          if (!/[\p{L}\p{N}\p{M}]$/u.test(small.text.slice(Math.max(0, at - 2), at)) && !/^[\p{L}\p{N}\p{M}]/u.test(small.text.slice(end, end + 2))) found.push({ from: small.from[at], to: small.to[end - 1], kind: "word" });
+          if (!joins(after(needle, 0), before(small.text, at)) && !joins(before(needle, needle.length), after(small.text, end))) found.push({ from: small.from[at], to: small.to[end - 1], kind: "word" });
           at = small.text.indexOf(needle, at + 1);
         }
       });
     }
+    (Array.isArray(extra) ? extra : []).forEach(function (span) {
+      found.push(span);
+    });
     found.sort(function (a, b) {
       return a.from - b.from || b.to - a.to;
     });
@@ -317,9 +411,9 @@
   }
 
   // One text with every piece found in it replaced by its placeholder.
-  function maskText(value, state) {
+  function maskText(value, state, extra) {
     var text = String(value === null || value === undefined ? "" : value);
-    var found = spans(text, state.terms);
+    var found = spans(text, state.terms, extra);
     if (found.length === 0) return text;
     var out = "";
     var at = 0;
@@ -332,48 +426,66 @@
 
   // ---- Text that a cap cut short ------------------------------------------
 
-  var PHONE_MARK = /[\d ()./+\-\u2010-\u2015\u2212\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
+  var PHONE_MARK = /^[\d \t\u00a0\u2000-\u200a\u202f\u205f\u3000()./+,\-\u2010-\u2015\u2212\u00ad\u034f\u061c\u115f\u1160\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]$/u;
+
+  // How much work trimCut has done, for the tests: the characters it has
+  // put into the compared form. Each cut text is put into it once.
+  var work = { folded: 0 };
 
   // `text` ends where a cap cut it, so its end may be the start of
   // something that would have been replaced had it been whole. This
   // returns the text without that end: the last word, which may be
-  // unfinished, then any digits and phone marks left at the end, then any
+  // unfinished, then any digits and number marks left at the end, then any
   // words that begin a listed phrase, again and again until nothing of
   // the kind is left. What is taken off is not sent.
   function trimCut(value, terms) {
     var out = String(value === null || value === undefined ? "" : value);
     var list = Array.isArray(terms) ? terms : [];
-    var needles = list.map(folded);
+    // For each listed phrase, its first words in the compared form, longest first.
+    var starts = [];
+    list.forEach(function (term) {
+      var needle = folded(term);
+      for (var k = needle.length - 1; k >= 1; k--) if (needle[k] === " ") starts.push({ head: needle.slice(0, k), edge: after(needle, 0), group: term });
+    });
     var end = out.length;
     while (end > 0 && /\s/.test(out[end - 1])) end--;
     while (end > 0 && !/\s/.test(out[end - 1])) end--;
+    // The text in the compared form, made once, and how far into it `end` reaches.
+    var small = null;
+    var reach = 0;
     for (;;) {
       while (end > 0 && /\s/.test(out[end - 1])) end--;
-      var before = end;
-      // Digits and the marks a phone number is written with.
+      var start = end;
+      // Digits and the marks a number is written with.
       var run = end;
       var hasDigit = false;
-      while (run > 0 && PHONE_MARK.test(out[run - 1])) {
-        run--;
-        if (out.charCodeAt(run) >= 48 && out.charCodeAt(run) <= 57) hasDigit = true;
+      for (;;) {
+        var one = before(out, run);
+        if (one === "" || !PHONE_MARK.test(one)) break;
+        run -= one.length;
+        if (one >= "0" && one <= "9") hasDigit = true;
       }
       if (hasDigit) end = run;
-      else {
+      else if (starts.length > 0) {
         // Whole words that are the first words of a listed phrase.
-        var start = Math.max(0, end - 8 * LIMITS.term);
-        var tail = fold(out.slice(start, end));
-        for (var i = 0; i < needles.length; i++) {
-          var needle = needles[i];
-          for (var k = Math.min(needle.length - 1, tail.text.length); k >= 1; k--) {
-            if (needle[k] !== " " || !tail.text.endsWith(needle.slice(0, k))) continue;
-            var at = tail.text.length - k;
-            if (/[\p{L}\p{N}\p{M}]$/u.test(tail.text.slice(Math.max(0, at - 2), at))) continue;
-            end = Math.min(end, start + tail.from[at]);
-            break;
-          }
+        if (small === null) {
+          small = fold(out.slice(0, end));
+          reach = small.text.length;
+          work.folded += end;
+        }
+        while (reach > 0 && small.to[reach - 1] > end) reach--;
+        var done = null;
+        for (var i = 0; i < starts.length; i++) {
+          var head = starts[i].head;
+          // Only the longest first words of each phrase that fit count.
+          if (starts[i].group === done || head.length > reach || !small.text.startsWith(head, reach - head.length)) continue;
+          var at = reach - head.length;
+          if (joins(starts[i].edge, before(small.text, at))) continue;
+          end = Math.min(end, small.from[at]);
+          done = starts[i].group;
         }
       }
-      if (end === before) break;
+      if (end === start) break;
     }
     return out.slice(0, end);
   }
@@ -400,6 +512,71 @@
     return { turns: out, trimmed: trimmed };
   }
 
+  // ---- A number broken across turns ------------------------------------------
+
+  // Where the digits and number marks that end `text` begin, or its
+  // length when it ends in none.
+  function tailRun(text) {
+    var at = text.length;
+    for (;;) {
+      var one = before(text, at);
+      if (one === "" || !PHONE_MARK.test(one)) return at;
+      at -= one.length;
+    }
+  }
+
+  // A number can be broken over two lines, each of which is a turn of its
+  // own, with too few digits on either to be replaced. So the digits and
+  // marks that end one turn are read together with those that begin the
+  // next, and with any turns between that hold nothing else, as if one
+  // space stood between them. Where a number found that way lies over
+  // more than one turn, each turn's piece of it is replaced. `texts` is
+  // the text of each turn in the order sent. Returns, for each turn, the
+  // pieces to replace as { from, to, kind }.
+  function bridges(texts) {
+    var extra = texts.map(function () {
+      return [];
+    });
+    var i = 0;
+    while (i < texts.length - 1) {
+      var tail = tailRun(texts[i]);
+      var pieces = [{ turn: i, from: tail, to: texts[i].length }];
+      var j = i + 1;
+      if (tail < texts[i].length) {
+        for (; j < texts.length; j++) {
+          PHONE_HEAD.lastIndex = 0;
+          var head = PHONE_HEAD.exec(texts[j]);
+          if (head === null) break;
+          pieces.push({ turn: j, from: 0, to: head[0].length });
+          if (head[0].length < texts[j].length) break;
+        }
+      }
+      if (pieces.length > 1) {
+        var joined = before(texts[i], tail);
+        pieces.forEach(function (piece, index) {
+          if (index > 0) joined += " ";
+          piece.at = joined.length;
+          joined += texts[piece.turn].slice(piece.from, piece.to);
+        });
+        var last = pieces[pieces.length - 1];
+        joined += after(texts[last.turn], last.to);
+        var found = [];
+        phones(joined, found);
+        found.forEach(function (span) {
+          var over = pieces.filter(function (piece) {
+            return span.from < piece.at + piece.to - piece.from && span.to > piece.at;
+          });
+          if (over.length < 2) return;
+          over.forEach(function (piece) {
+            extra[piece.turn].push({ from: piece.from + Math.max(span.from - piece.at, 0), to: piece.from + Math.min(span.to - piece.at, piece.to - piece.from), kind: "phone" });
+          });
+        });
+      }
+      i = Math.max(i + 1, j);
+    }
+    return extra;
+  }
+
   // Masks everything one request would hold that came from the page: the
   // text and the speaker of each turn, the seller names and the field
   // names. `turns` is the list from Ai.turnFields and `input` is
@@ -408,8 +585,14 @@
   // One piece of text gets the same placeholder everywhere it appears.
   function apply(turns, input, terms) {
     var state = newState(terms);
-    var outTurns = (Array.isArray(turns) ? turns : []).map(function (turn) {
-      return { n: turn.n, speaker: maskText(turn.speaker, state), time: turn.time, text: maskText(turn.text, state) };
+    var given = Array.isArray(turns) ? turns : [];
+    var extra = bridges(
+      given.map(function (turn) {
+        return String(turn.text === null || turn.text === undefined ? "" : turn.text);
+      })
+    );
+    var outTurns = given.map(function (turn, index) {
+      return { n: turn.n, speaker: maskText(turn.speaker, state), time: turn.time, text: maskText(turn.text, state, extra[index]) };
     });
     function list(values) {
       return (Array.isArray(values) ? values : []).map(function (value) {
@@ -472,6 +655,7 @@
     trimCut: trimCut,
     trimTurns: trimTurns,
     fold: fold,
+    work: work,
     newState: newState,
     apply: apply,
     restore: restore,

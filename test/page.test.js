@@ -2020,7 +2020,12 @@ test("with masking on, a cut transcript whose only ticked turn has nothing whole
 // addresses in other scripts and with a very long first part, numbers
 // written with dashes and slashes, a number shaped like a date, a name
 // over the speaker cap, and an address cut in two by the transcript cap.
-const HOSTILE_TERMS = "O'Brien, Jos\u00e9, Coca-Cola, Dunmarrow, Project Falcon, Wolfeschlegelstein";
+// Then: addresses with an apostrophe and other legal marks before the @,
+// numbers right against a letter, a currency sign or a comma, unseen
+// variation selectors and tag characters, listed words in text written
+// without spaces, a host with an underscore, a date in brackets, and a
+// number broken over two turns.
+const HOSTILE_TERMS = "O'Brien, Jos\u00e9, Coca-Cola, Dunmarrow, Project Falcon, Wolfeschlegelstein, Zyxacme, \u7530\u4e2d";
 const HOSTILE_LINES = [
   "Dana Whitlock: call 415-555-0134 415-555-0199",
   "Dana Whitlock: Call 415-555-0177 2026-12-18",
@@ -2030,12 +2035,21 @@ const HOSTILE_LINES = [
   "Dana Whitlock: Ring 415\u2011555\u20110166, 415\u2013555\u20130188, 415/555/0155 or 0171-23-4567.",
   "Dana Whitlock: Or 415 555 0111 415 555 0133, and the account is 90817263549081726354.",
   "Bartholomew-Maximilian Featherstonehaugh-Cholmondeley Wolfeschlegelstein Smith: Hello from 415-555-0122.",
+  "Dana Whitlock: Mail maeve.o'malley@apostrophe.example, john!doe@bang.example, jo#hn@hashhost.example or a=b@equals.example.",
+  "Dana Whitlock: Ring x415 555 0211, Tel415-555-0222, \u00a3415 555 0233, 415-555-0244,415-555-0255 or 4155550266,4155550277.",
+  "Omar Vance: Also 415\ufe0f555\ufe0f0288, Zyx\ufe0facme and jo\u{e0041}hn@tagged.example.",
+  "Omar Vance: \u7530\u4e2d\u3055\u3093\u306f\u6765\u307e\u3059 and \u6211\u4eec\u548cZyxacme\u5408\u4f5c.",
+  "Dana Whitlock: It is due (2026-12-19), so write to john@my_host.example or ring 415 555",
+  "Omar Vance: 0299 was it?",
 ];
 const HOSTILE_SECRETS = [
   "0134", "0199", "0177", "0166", "0188", "0155", "0171", "4567", "0122", "0111", "0133", "9081", "6354",
   "Brien", "Jos", "Coca", "Cola", "Dun", "marrow", "\uff24\uff55", "\uff52\uff4f\uff57",
   "\u00e9mile", "soci\u00e9t\u00e9", "\u7528\u6237", "\u4f8b\u5b50", "qqqq", "zed", "longpart",
   "Wolfeschlegelstein", "jane", "secretcorp", "Project", "Falc",
+  "maeve", "malley", "apostrophe", "john!", "bang", "jo#", "hashhost", "a=b", "equals",
+  "0211", "0222", "0233", "0244", "0255", "0266", "0277", "x415", "Tel415", "\u00a3415", "415 555", "415",
+  "0288", "Zyx", "acme", "jo\u{e0041}", "hn@", "tagged", "\u7530\u4e2d", "my_host", "0299",
 ];
 function hostileTranscript() {
   const head = HOSTILE_LINES.join("\n") + "\nOmar Vance: ";
@@ -2062,8 +2076,9 @@ for (const provider of ["anthropic", "openai"]) {
     page.click("ai-preview");
     const previewed = page.get("ai-preview-body").value;
     HOSTILE_SECRETS.forEach((secret) => assert.ok(!previewed.includes(secret), "in the masked body: " + secret));
-    // The date beside a number is not a secret and stays.
+    // The date beside a number is not a secret and stays, and so does the one in brackets, with both brackets.
     assert.ok(previewed.includes("Call [PHONE 3] 2026-12-18"));
+    assert.ok(previewed.includes("It is due (2026-12-19), so write to [EMAIL"));
     assert.deepEqual(page.requests, []);
     page.click("ai-send");
     await page.settle();
@@ -2071,5 +2086,74 @@ for (const provider of ["anthropic", "openai"]) {
     assert.equal(page.requests[0].init.body, previewed);
     const whole = JSON.stringify([page.requests[0].url, page.requests[0].init]);
     HOSTILE_SECRETS.forEach((secret) => assert.ok(!whole.includes(secret), "in the request: " + secret));
+  });
+}
+
+// ---- What is put back after a masked request, and what is not ----
+
+test("a call name typed to look like a placeholder is left as typed after a masked request", async () => {
+  const page = withContacts(() => anthropicOk(maskedReply));
+  page.type("call-title", "Call re [EMAIL 1] and [PHONE 2]");
+  page.tick("mask-on", true);
+  page.type("mask-terms", "Rosalind Achterberg, Dunmarrow");
+  await send(page);
+  assert.equal(page.text("notes-title"), "Call re [EMAIL 1] and [PHONE 2]");
+  // What the model wrote and what was said are still put back.
+  assert.deepEqual(page.items("section-summary"), ["The buyer asked for the proposal at odette.farnsby@ostervane.example. Dunmarrow is the rival."]);
+  assert.match(page.get("followup-text").value, /Said on the call: "I'll send the proposal to odette\.farnsby@ostervane\.example by Friday\."/);
+  page.click("copy-md");
+  assert.match(page.copied[0], /^# Call notes: Call re \\\[EMAIL 1\\\] and \\\[PHONE 2\\\]\n/);
+});
+
+const TWO_SELLERS = [
+  "Odette Farnsby: Hello to you both.",
+  "Maren Solvik: Can we start the pilot in January?",
+  "Ibrahim Castellane: Yes, we can start it then.",
+].join("\n");
+async function draftWith(terms) {
+  const reply = { summary: "A short call.", next_steps: [], objections: [], people: [], numbers: [], field_updates: [], open_questions: [] };
+  const page = openPage(() => anthropicOk(reply));
+  page.type("call-date", "2026-12-15");
+  page.type("transcript", TWO_SELLERS);
+  page.tick("seller-2", true);
+  page.tick("seller-3", true);
+  if (terms !== null) {
+    page.tick("mask-on", true);
+    page.type("mask-terms", terms);
+  }
+  await send(page);
+  return { draft: page.get("followup-text").value, body: page.requests[0].init.body };
+}
+
+test("the email draft is the same with masking on and off when a seller's name is listed to be masked", async () => {
+  const plain = await draftWith(null);
+  // With the sides known, a question one seller asked and the other seller answered is still open.
+  assert.match(plain.draft, /Open questions:\n1\. Asked by Maren Solvik: "Can we start the pilot in January\?"/);
+  for (const terms of ["Maren Solvik", "Maren Solvik, Ibrahim Castellane", "Odette Farnsby", "Maren Solvik, Ibrahim Castellane, Odette Farnsby"]) {
+    const masked = await draftWith(terms);
+    terms.split(", ").forEach((name) => assert.ok(!masked.body.includes(name), name));
+    assert.equal(masked.draft, plain.draft, terms);
+  }
+});
+
+for (const provider of ["anthropic", "openai"]) {
+  test(`${provider}: with masking on, a number typed over two lines of a transcript with no speaker names is in neither the preview nor the request`, async () => {
+    const reply = { summary: "A call.", next_steps: [], objections: [], people: [], numbers: [], field_updates: [], open_questions: [] };
+    const page = openPage(() => (provider === "anthropic" ? anthropicOk(reply) : openaiOk(reply)));
+    page.choose("provider", provider);
+    page.type("transcript", "Thanks for the time today.\nYou can reach me on 917 555\n0134 after lunch.\nOr on +44 20\n7946\n0958 at the desk.");
+    page.type("api-key", KEY);
+    const secrets = ["917", "0134", "7946", "0958", "+44"];
+    page.click("ai-preview");
+    const plain = page.get("ai-preview-body").value;
+    secrets.forEach((secret) => assert.ok(plain.includes(secret), secret));
+    page.tick("mask-on", true);
+    page.click("ai-preview");
+    const previewed = page.get("ai-preview-body").value;
+    secrets.forEach((secret) => assert.ok(!previewed.includes(secret), secret));
+    page.click("ai-send");
+    await page.settle();
+    assert.equal(page.requests.length, 1);
+    assert.equal(page.requests[0].init.body, previewed);
   });
 }

@@ -970,11 +970,20 @@
         // Both additions are made by fixed rules. The draft takes only lines
         // of the turns that were sent, and none of the model's own words.
         aiNotes.talk = plan.talk;
-        aiNotes.followUp = FollowUp.fromAi(aiNotes, plan.turns, plan.context, Verify, Extract, Dates);
+        // The seller names are the ones that were sent, so a seller whose
+        // name was masked is still known to be one, and the draft is the
+        // same with masking on and off.
+        aiNotes.followUp = FollowUp.fromAi(aiNotes, plan.turns, { callDate: plan.context.callDate, sellers: plan.input.sellers }, Verify, Extract, Dates);
         // With masking on, everything above was worked out on the masked
-        // turns that were sent. Now each placeholder is put back, on this page only.
+        // turns that were sent. Now each placeholder is put back, on this
+        // page only, in what came from the reply and from the turns. What
+        // was typed on the page, such as the name of the call, was never
+        // masked and is left as typed.
         if (plan.masked !== null) {
-          aiNotes = Mask.restore(aiNotes, plan.masked.entries);
+          var shown = Mask.restore({ sections: aiNotes.sections, unverified: aiNotes.unverified, followUp: aiNotes.followUp }, plan.masked.entries);
+          aiNotes.sections = shown.sections;
+          aiNotes.unverified = shown.unverified;
+          aiNotes.followUp = shown.followUp;
           aiNotes.meta += " Masking was on: " + Mask.summary(plan.masked.counts) + " were sent as placeholders and are shown here as in the transcript.";
         }
         aiStale = false;
